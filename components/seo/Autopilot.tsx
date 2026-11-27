@@ -164,7 +164,11 @@ export default function Autopilot() {
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <div>
               <span className={labelCls}>Website</span>
-              <CustomSelect size="sm" value={site.id} onChange={setSelected} options={sitesForSelectedBrand.map((s) => ({ value: s.id, label: s.label }))} />
+              {sitesForSelectedBrand.length > 1 ? (
+                <CustomSelect size="sm" value={site.id} onChange={setSelected} options={sitesForSelectedBrand.map((s) => ({ value: s.id, label: s.label }))} />
+              ) : (
+                <div className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs font-semibold text-slate-200">{site.label}</div>
+              )}
               <p className="mt-1.5 text-[11px] text-slate-500">{unused} unused keyword{unused === 1 ? "" : "s"} left in the list{unused === 0 && blogOn ? " — the autopilot will stop until you save more." : "."}</p>
             </div>
             <div>

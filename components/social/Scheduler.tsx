@@ -225,6 +225,26 @@ export default function Scheduler() {
       )}
       {error && !needsMigration && <div className="glass-panel p-3 text-xs text-rose-300">{error}</div>}
 
+      {/* Posts belong to a workspace; say which one is open and where the rest are. */}
+      {!loading && !workspace.isClient && workspace.workspaces.length > 0 && (() => {
+        const others = workspace.workspaces
+          .filter((w) => w.id !== workspace.workspaceId)
+          .map((w) => ({ w, n: posts.filter((p) => p.clientId === w.id).length }))
+          .filter((x) => x.n > 0);
+        const here = posts.filter((p) => p.clientId === workspace.workspaceId).length;
+        return (
+          <div className="glass-panel flex flex-wrap items-center gap-2 p-3 text-xs" style={here === 0 && others.length ? { boxShadow: "inset 0 0 0 1px rgba(251,191,36,0.35)" } : undefined}>
+            <span className="text-slate-400">Showing posts for</span>
+            <span className="rounded-md bg-cyan-500/15 px-2 py-1 font-bold text-cyan-200">{workspace.workspace?.name ?? "all"}</span>
+            <span className="text-slate-500">({here} post{here === 1 ? "" : "s"})</span>
+            {others.length > 0 && <span className="ml-2 text-slate-500">{here === 0 ? "No posts here, but other workspaces have some:" : "Other workspaces:"}</span>}
+            {others.map(({ w, n }) => (
+              <button key={w.id} onClick={() => workspace.setWorkspace(w.id)} className="rounded-md bg-white/[0.06] px-2.5 py-1 font-semibold text-slate-200 hover:bg-white/[0.12]">{w.name} · {n}</button>
+            ))}
+          </div>
+        );
+      })()}
+
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-1.5">
         {FILTERS.map((f) => (

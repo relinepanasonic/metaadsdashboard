@@ -226,3 +226,29 @@ export async function fetchSitemapCoverage(siteUrl: string): Promise<IndexCovera
   }
   return { indexed, notIndexed: Math.max(0, submitted - indexed) };
 }
+
+export interface DimensionRow {
+  key: string;
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+}
+
+// Search performance grouped by one dimension (page, device, country, query).
+export async function fetchByDimension(
+  siteUrl: string,
+  startDate: string,
+  endDate: string,
+  dimension: "page" | "device" | "country" | "query",
+  rowLimit = 25,
+  pagePathPrefix?: string
+): Promise<DimensionRow[]> {
+  const json = await gscFetch<{ rows?: Array<{ keys: string[]; clicks: number; impressions: number; ctr: number; position: number }> }>(
+    `/sites/${encodeURIComponent(siteUrl)}/searchAnalytics/query`,
+    { method: "POST", body: JSON.stringify({ startDate, endDate, dimensions: [dimension], rowLimit, ...pagePathFilter(pagePathPrefix) }) }
+  );
+  return (json.rows ?? [])
+    .map((r) => ({ key: r.keys[0], clicks: r.clicks, impressions: r.impressions, ctr: r.ctr, position: r.position }))
+    .sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions);
+}

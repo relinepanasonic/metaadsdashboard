@@ -34,3 +34,7 @@ anon.txt
 *.txt
 
 .env*
+
+
+# standalone multi-tenant publisher repo (push to its own GitHub repo)
+/publisher-web/

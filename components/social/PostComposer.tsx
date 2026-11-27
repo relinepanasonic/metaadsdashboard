@@ -54,7 +54,7 @@ export default function PostComposer({ options, post, duplicate = false, onClose
   const editing = Boolean(post) && !duplicate;
   const init = wibParts(editing ? post!.scheduledAt : null);
   const workspace = useWorkspace();
-  const [clientId, setClientId] = useState(post?.clientId ?? (options.clients.some((c) => c.id === workspace.workspaceId) ? workspace.workspaceId : options.clients[0]?.id) ?? "");
+  const clientId = post?.clientId ?? (options.clients.some((c) => c.id === workspace.workspaceId) ? workspace.workspaceId : options.clients[0]?.id) ?? "";
   const [contentType, setContentType] = useState<ContentType>(post?.contentType ?? "reel");
   const [media, setMedia] = useState<MediaItem[]>(post?.media ?? []);
   const [caption, setCaption] = useState(post?.caption ?? "");
@@ -108,11 +108,6 @@ export default function PostComposer({ options, post, duplicate = false, onClose
       else next.add(key);
       return next;
     });
-  }
-
-  function chooseClient(id: string) {
-    setClientId(id);
-    setPicked(new Set());
   }
 
   async function upload(files: FileList | null) {
@@ -213,11 +208,13 @@ export default function PostComposer({ options, post, duplicate = false, onClose
           </p>
         )}
 
-        {/* Brand + accounts */}
+        {/* Workspace + content type */}
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
           <div>
-            <span className={labelCls}>Brand</span>
-            <CustomSelect value={clientId} onChange={chooseClient} options={options.clients.map((c) => ({ value: c.id, label: c.name }))} placeholder="Pick a brand" />
+            <span className={labelCls}>Workspace</span>
+            <div className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs font-semibold text-slate-200">
+              {client?.name ?? workspace.workspace?.name ?? "—"}
+            </div>
           </div>
           <div>
             <span className={labelCls}>Content type</span>

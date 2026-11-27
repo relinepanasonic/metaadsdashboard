@@ -9,6 +9,7 @@ import CustomSelect from "@/components/CustomSelect";
 import TrafficOverlayChart from "@/components/seo/TrafficOverlayChart";
 import IndexingHealth from "@/components/seo/IndexingHealth";
 import MonthlyTrendChart, { type MonthlyRow } from "@/components/seo/MonthlyTrendChart";
+import SeoInsights from "@/components/seo/SeoInsights";
 import { useSeoSite } from "@/components/seo/SeoSiteProvider";
 import { trafficSeries, dashboardKpis, indexing } from "@/lib/seo/mock";
 import { formatIDR, formatNumber, formatPct } from "@/lib/format";
@@ -34,33 +35,26 @@ function monthLabel(ym: string): string {
 }
 
 export default function SeoDashboardPage() {
-  const { sites, selectedSite, setSelected: setGlobalSite, loading: loadingSites, isClient } = useSeoSite();
-  const gscSites = useMemo(() => sites.filter((s) => s.status === "connected"), [sites]);
-  const [selected, setSelected] = useState<string>("");
+  const { sitesForSelectedBrand, selectedSite, loading: loadingSites, isClient } = useSeoSite();
+  const gscSites = useMemo(() => sitesForSelectedBrand.filter((s) => s.status === "connected"), [sitesForSelectedBrand]);
+  const activeSite = useMemo(() => {
+    if (selectedSite && gscSites.some((s) => s.id === selectedSite.id)) return selectedSite;
+    return gscSites[0] ?? null;
+  }, [gscSites, selectedSite]);
+  const selected = activeSite?.id ?? "";
   const [data, setData] = useState<AnalyticsResponse | null>(null);
   const [loadingData, setLoadingData] = useState(false);
 
   const [fromMonth, setFromMonth] = useState<string>("");
   const [toMonth, setToMonth] = useState<string>("");
 
-  // Default the dashboard's own (GSC-only) picker to the globally selected
-  // site if that one has GSC connected; otherwise fall back to the first
-  // GSC-connected site so the page still shows something live.
   useEffect(() => {
-    if (gscSites.length === 0) {
-      setSelected("");
+    if (!selected) {
+      setData(null);
+      setFromMonth("");
+      setToMonth("");
       return;
     }
-    setSelected((prev) => {
-      if (prev && gscSites.some((s) => s.id === prev)) return prev;
-      if (selectedSite && gscSites.some((s) => s.id === selectedSite.id)) return selectedSite.id;
-      return gscSites[0].id;
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gscSites, selectedSite?.id]);
-
-  useEffect(() => {
-    if (!selected) return;
     setLoadingData(true);
     fetch(`/api/seo/gsc/analytics?siteId=${selected}`, { cache: "no-store" })
       .then((r) => r.json())
@@ -127,9 +121,9 @@ export default function SeoDashboardPage() {
           <div className="min-w-0">
             <div className="text-sm font-semibold text-amber-300">You&apos;re viewing demo data</div>
             <div className="text-xs text-slate-400">
-              {sites.length === 0
+              {sitesForSelectedBrand.length === 0
                 ? "Add a website and connect Search Console to see real traffic, indexing, and month-over-month trends."
-                : "None of your websites have Search Console connected yet."}
+                : "None of this workspace's websites have Search Console connected yet."}
             </div>
           </div>
           <Link
@@ -137,31 +131,21 @@ export default function SeoDashboardPage() {
             className="ml-auto flex shrink-0 items-center gap-2 rounded-lg bg-amber-500/15 px-4 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/25"
             style={{ boxShadow: "inset 0 0 0 1px rgba(251,191,36,0.4)" }}
           >
-            {sites.length === 0 ? "Add a Website" : "Connect Search Console"}
+            {sitesForSelectedBrand.length === 0 ? "Add a Website" : "Connect Search Console"}
           </Link>
         </div>
       )}
 
-      {/* Filters: which GSC-connected site (only relevant when there's more than one) + month range */}
-      {isLive && (
+      {/* Month range filter (site follows the sidebar workspace) */}
+      {isLive && monthOptions.length > 0 && (
         <div className="glass-panel flex flex-wrap items-center gap-3 p-3">
-          {gscSites.length > 1 && (
-            <CustomSelect
-              className="min-w-[180px]"
-              value={selected}
-              onChange={(id) => { setSelected(id); setGlobalSite(id); }}
-              options={gscSites.map((s) => ({ value: s.id, label: s.label }))}
-            />
-          )}
-          {monthOptions.length > 0 && (
-            <div className="flex items-center gap-1.5">
-              <CalendarRange size={14} className="shrink-0 text-slate-500" />
-              <span className="text-xs text-slate-500">From</span>
-              <CustomSelect className="min-w-[130px]" value={fromMonth} onChange={setFromMonth} options={monthOptions} />
-              <span className="text-xs text-slate-500">to</span>
-              <CustomSelect className="min-w-[130px]" value={toMonth} onChange={setToMonth} options={monthOptions} />
-            </div>
-          )}
+          <div className="flex items-center gap-1.5">
+            <CalendarRange size={14} className="shrink-0 text-slate-500" />
+            <span className="text-xs text-slate-500">From</span>
+            <CustomSelect className="min-w-[130px]" value={fromMonth} onChange={setFromMonth} options={monthOptions} />
+            <span className="text-xs text-slate-500">to</span>
+            <CustomSelect className="min-w-[130px]" value={toMonth} onChange={setToMonth} options={monthOptions} />
+          </div>
         </div>
       )}
 
@@ -241,6 +225,10 @@ export default function SeoDashboardPage() {
           />
         </Panel>
       </div>
+
+      {isLive && selected && data && (
+        <SeoInsights siteId={selected} daily={filteredDaily} monthly={filteredMonthly} isClient={isClient} />
+      )}
     </div>
   );
 }

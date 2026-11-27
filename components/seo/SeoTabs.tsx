@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, SearchCode, Factory, Sparkles, Wrench, Bookmark, Globe2 } from "lucide-react";
+import { LayoutDashboard, SearchCode, Factory, Sparkles, Wrench, Bookmark, Globe2, Network } from "lucide-react";
 import CustomSelect from "@/components/CustomSelect";
 import { useSeoSite } from "./SeoSiteProvider";
 
@@ -15,6 +15,7 @@ const TABS = [
   { href: "/seo/research", label: "Research", icon: SearchCode },
   { href: "/seo/keywords", label: "Keywords", icon: Bookmark },
   { href: "/seo/blog", label: "Blog Engine", icon: Factory },
+  { href: "/seo/network", label: "Media Network", icon: Network },
   { href: "/seo/geo", label: "GEO & AI Visibility", icon: Sparkles },
   { href: "/seo/technical", label: "Technical & Indexing", icon: Wrench },
 ];
@@ -46,8 +47,8 @@ export default function SeoTabs() {
           </Link>
         );
       })}
-      {/* Which of this workspace's websites the page below is about. (The Dashboard has its own picker in its filter bar.) */}
-      {!loading && pathname !== "/seo" && sitesForSelectedBrand.length > 1 && (
+      {/* Only shown when this single workspace has multiple websites/subsites. */}
+      {!loading && sitesForSelectedBrand.length > 1 && (
         <div className="ml-auto flex items-center gap-2 pr-1">
           <Globe2 size={14} className="shrink-0 text-slate-500" />
           <CustomSelect size="sm" className="min-w-[190px]" value={selected} onChange={setSelected} options={sitesForSelectedBrand.map((s) => ({ value: s.id, label: s.label }))} />

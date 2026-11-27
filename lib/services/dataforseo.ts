@@ -309,3 +309,29 @@ export async function fetchRankedKeywords(domain: string, limit = 50): Promise<R
       url: (it.ranked_serp_element!.serp_item!.url ?? "").replace(/^https?:\/\//, ""),
     }));
 }
+
+export interface TrendPoint { date: string; values: number[] }
+export interface TrendRelated { query: string; value: number | string }
+export interface TrendsResult { keywords: string[]; points: TrendPoint[]; rising: TrendRelated[]; top: TrendRelated[] }
+
+// Google Trends (Indonesia, last 12 months): interest over time for up to 5 terms
+// (0-100, relative to each other) plus the related queries Google lists as top / rising.
+export async function fetchGoogleTrends(keywords: string[]): Promise<TrendsResult> {
+  const kws = keywords.map((k) => k.trim()).filter(Boolean).slice(0, 5);
+  const results = await dfsPost<{ items?: Array<{ type: string; data?: unknown }> }>("/keywords_data/google_trends/explore/live", [
+    { keywords: kws, location_code: LOCATION_CODE, language_code: LANGUAGE_CODE, time_range: "past_12_months", item_types: ["google_trends_graph", "google_trends_queries_list"] },
+  ]);
+  const items = results[0]?.items ?? [];
+  const graph = items.find((i) => i.type === "google_trends_graph")?.data as Array<{ date_from: string; values: Array<number | null> }> | undefined;
+  const lists = items.filter((i) => i.type === "google_trends_queries_list").map((i) => i.data as { top?: TrendRelated[]; rising?: TrendRelated[] });
+  const merge = (k: "top" | "rising") => {
+    const seen = new Set<string>();
+    return lists.flatMap((l) => l?.[k] ?? []).filter((r) => r?.query && !seen.has(r.query) && seen.add(r.query)).slice(0, 12);
+  };
+  return {
+    keywords: kws,
+    points: (graph ?? []).map((p) => ({ date: p.date_from, values: p.values.map((v) => Number(v) || 0) })),
+    top: merge("top"),
+    rising: merge("rising"),
+  };
+}
