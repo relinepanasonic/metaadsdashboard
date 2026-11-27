@@ -7,6 +7,7 @@ import {
   FolderTree, CornerDownRight,
 } from "lucide-react";
 import CustomSelect from "@/components/CustomSelect";
+import { useWorkspace } from "@/components/WorkspaceProvider";
 
 interface SiteRow {
   id: string;
@@ -75,6 +76,7 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 }
 
 export default function ConnectSearchConsole({ serviceAccountEmail }: { serviceAccountEmail: string | null }) {
+  const ws = useWorkspace();
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [sites, setSites] = useState<SiteRow[]>([]);
   const [clients, setClients] = useState<ClientOption[]>([]);
@@ -83,6 +85,9 @@ export default function ConnectSearchConsole({ serviceAccountEmail }: { serviceA
   const [domain, setDomain] = useState("");
   const [label, setLabel] = useState("");
   const [brandId, setBrandId] = useState("");
+  useEffect(() => {
+    if (ws.workspaceId && !brandId) setBrandId(ws.workspaceId);
+  }, [ws.workspaceId, brandId]);
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 

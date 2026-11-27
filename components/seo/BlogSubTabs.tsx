@@ -5,12 +5,12 @@ import { usePathname } from "next/navigation";
 import { Bot, Factory, Link2, Upload } from "lucide-react";
 import { useSeoSite } from "./SeoSiteProvider";
 
-// The three parts of the Blog Engine. A client login only sees the Content Engine (published posts).
+// Clear numbered steps for the Blog Engine workflow. Clients only see Articles.
 const SUB_TABS = [
-  { href: "/seo/blog/connection", label: "Connection 2 Web", icon: Link2, staffOnly: true },
-  { href: "/seo/blog/content", label: "Content Engine", icon: Factory, staffOnly: false },
-  { href: "/seo/blog/uploader", label: "Blog Uploader", icon: Upload, staffOnly: true },
-  { href: "/seo/blog/autopilot", label: "Autopilot", icon: Bot, staffOnly: true },
+  { href: "/seo/blog/connection", label: "1. Connect Website", icon: Link2, staffOnly: true },
+  { href: "/seo/blog/content", label: "2. Articles", icon: Factory, staffOnly: false },
+  { href: "/seo/blog/uploader", label: "3. Uploader", icon: Upload, staffOnly: true },
+  { href: "/seo/blog/autopilot", label: "4. Autopilot", icon: Bot, staffOnly: true },
 ];
 
 export default function BlogSubTabs() {
