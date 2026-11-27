@@ -18,6 +18,8 @@ import {
   Search,
   Server,
   X,
+  Zap,
+  Bot,
 } from "lucide-react";
 import CustomSelect from "@/components/CustomSelect";
 import { useWorkspace } from "@/components/WorkspaceProvider";
@@ -38,6 +40,9 @@ interface NetworkSiteRow {
   categories: string[];
   warmup_until: string | null;
   is_active: boolean;
+  autopilot_enabled?: boolean;
+  last_autopublished_at?: string | null;
+  last_autopublish_error?: string | null;
   article_count: number;
   backlink_count: number;
 }
@@ -132,6 +137,8 @@ export default function MediaNetwork() {
   const [anchorText, setAnchorText] = useState("");
   const [relAttr, setRelAttr] = useState<"dofollow" | "nofollow" | "sponsored">("dofollow");
   const [publishing, setPublishing] = useState(false);
+  const [warmingId, setWarmingId] = useState<string | null>(null); // site id or "__all__"
+  const [togglingId, setTogglingId] = useState<string | null>(null);
 
   // Backlink ledger filter
   const [ledgerScope, setLedgerScope] = useState<"workspace" | "all">("all");
@@ -259,6 +266,52 @@ export default function MediaNetwork() {
     }
   }
 
+  async function toggleAutopilot(s: NetworkSiteRow) {
+    setTogglingId(s.id);
+    setToast(null);
+    const next = !Boolean(s.autopilot_enabled);
+    try {
+      const res = await fetch("/api/seo/network/sites", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: s.id, autopilot_enabled: next }),
+      }).then((r) => r.json());
+      if (!res.ok) throw new Error(res.error || "Could not update Auto-Warmup");
+      setSites((prev) => prev.map((x) => (x.id === s.id ? { ...x, autopilot_enabled: next } : x)));
+      setToast({ ok: true, text: `${s.domain}: Auto-Warmup ${next ? "ON (1 article/day at 09:00 WIB)" : "OFF"}.` });
+    } catch (e) {
+      setToast({ ok: false, text: (e as Error).message });
+    } finally {
+      setTogglingId(null);
+    }
+  }
+
+  async function runWarmup(siteId?: string) {
+    setWarmingId(siteId ?? "__all__");
+    setToast(null);
+    try {
+      const res = await fetch("/api/seo/network/warmup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(siteId ? { siteId } : {}),
+      }).then((r) => r.json());
+      if (!res.ok) throw new Error(res.error || "Warmup run failed");
+      if (siteId && res.result) {
+        setToast({ ok: true, text: `Published warmup article "${res.result.title}" on ${res.result.domain}` });
+      } else {
+        const list = (res.results ?? []) as { domain: string; ok: boolean; title?: string; skipped?: string }[];
+        const pub = list.filter((r) => r.ok && r.title).length;
+        const skip = list.filter((r) => r.skipped).length;
+        setToast({ ok: true, text: `Warmup finished: ${pub} published, ${skip} skipped.` });
+      }
+      await load();
+    } catch (e) {
+      setToast({ ok: false, text: (e as Error).message });
+    } finally {
+      setWarmingId(null);
+    }
+  }
+
   async function handlePublish() {
     if (!pubSiteId) return;
     setPublishing(true);
@@ -325,7 +378,19 @@ export default function MediaNetwork() {
         </div>
 
         {subTab === "sites" && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {sites.some((s) => s.autopilot_enabled) && (
+              <button
+                type="button"
+                onClick={() => runWarmup()}
+                disabled={warmingId !== null}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-40"
+                style={{ boxShadow: "inset 0 0 0 1px rgba(52,211,153,0.35)" }}
+              >
+                {warmingId === "__all__" ? <Loader2 size={13} className="animate-spin" /> : <Zap size={13} />}
+                {warmingId === "__all__" ? "Warming up…" : "Run Auto-Warmup Now"}
+              </button>
+            )}
             <a
               href={PREVIEW_HOST}
               target="_blank"
@@ -553,7 +618,31 @@ export default function MediaNetwork() {
                       </div>
                     </div>
 
-                    <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-3">
+                    <div className="mt-3 flex items-center justify-between rounded-lg border border-white/[0.06] bg-white/[0.02] px-2.5 py-2">
+                      <button
+                        type="button"
+                        onClick={() => toggleAutopilot(s)}
+                        disabled={togglingId === s.id}
+                        className={`inline-flex items-center gap-1.5 text-[11px] font-semibold ${
+                          s.autopilot_enabled ? "text-emerald-300" : "text-slate-500 hover:text-slate-300"
+                        }`}
+                      >
+                        <Bot size={12} />
+                        Auto-Warmup: {s.autopilot_enabled ? "ON" : "OFF"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => runWarmup(s.id)}
+                        disabled={warmingId !== null}
+                        title="Generate & publish 1 helpful warmup article now"
+                        className="inline-flex items-center gap-1 rounded bg-white/[0.06] px-2 py-1 text-[10px] font-semibold text-slate-300 hover:bg-emerald-500/20 hover:text-emerald-200 disabled:opacity-40"
+                      >
+                        {warmingId === s.id ? <Loader2 size={10} className="animate-spin" /> : <Zap size={10} />}
+                        {warmingId === s.id ? "Writing…" : "Run 1"}
+                      </button>
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-3">
                       <button
                         type="button"
                         onClick={() => {

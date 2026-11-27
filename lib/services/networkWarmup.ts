@@ -1,0 +1,205 @@
+import { createClient } from "@supabase/supabase-js";
+import { aiComplete, parseSections } from "@/lib/services/ai";
+
+function adminDb() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+}
+
+function slugify(input: string): string {
+  return input
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9\s-]/g, "")
+    .trim()
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .slice(0, 90);
+}
+
+function estimateReadingMinutes(html: string): number {
+  const words = html.replace(/<[^>]+>/g, " ").trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.round(words / 200));
+}
+
+export interface WarmupRunResult {
+  domain: string;
+  ok: boolean;
+  skipped?: string;
+  title?: string;
+  url?: string;
+  provider?: string;
+  error?: string;
+}
+
+export async function publishWarmupArticle(siteId: string): Promise<WarmupRunResult> {
+  const db = adminDb();
+  if (!db) return { domain: siteId, ok: false, error: "SUPABASE_SERVICE_ROLE_KEY not configured" };
+
+  const { data: site, error: siteErr } = await db.from("network_sites").select("*").eq("id", siteId).single();
+  if (siteErr || !site) return { domain: siteId, ok: false, error: "Site not found" };
+
+  // Fetch recent titles on this site so AI never repeats a topic
+  const { data: existing } = await db
+    .from("network_articles")
+    .select("title")
+    .eq("site_id", site.id)
+    .order("published_at", { ascending: false })
+    .limit(30);
+
+  const existingTitles = (existing ?? []).map((r) => r.title as string);
+  const categories: string[] = Array.isArray(site.categories) && site.categories.length > 0 ? site.categories : ["Berita", "Panduan"];
+  const category = categories[existingTitles.length % categories.length];
+  const lang = site.language === "en" ? "English" : "Bahasa Indonesia";
+
+  const avoidBlock =
+    existingTitles.length > 0
+      ? `\nDO NOT repeat or overlap with these already-published titles on this site:\n${existingTitles.map((t) => `- ${t}`).join("\n")}\n`
+      : "";
+
+  const system = `You are the senior editor of "${site.brand_name}" (${site.domain}), an independent ${site.niche} publication in ${lang}. Write genuinely helpful, practical, SEO & GEO-friendly editorial articles that real readers and search engines trust. Never include promotional or client backlinks during warmup.`;
+
+  const user = `Pick ONE fresh, specific, high-intent long-tail topic in the "${category}" section for our niche "${site.niche}" (${site.tagline || site.brand_name}), and write a complete original article.
+${avoidBlock}
+Rules:
+- Language: ${lang}, natural journalistic tone (not robotic, not clickbait).
+- Include concrete numbers, checklists, or step-by-step advice.
+- Do NOT link to any client websites (pure informational warmup article).
+- Return ONLY these exact labelled sections (no code fences):
+
+===TITLE===
+(Specific, helpful headline, max 72 chars)
+
+===EXCERPT===
+(Clear 2-sentence summary, max 180 chars)
+
+===TAKEAWAYS===
+- Bullet 1
+- Bullet 2
+- Bullet 3
+
+===BODY===
+(Clean semantic HTML using <p>, <h2>, <h3>, <ul>, <ol>, <li>, <blockquote> — 700 to 1000 words, no <h1>)
+
+===FAQ===
+Q: Common reader question 1?
+A: Clear direct answer 1.
+Q: Common reader question 2?
+A: Clear direct answer 2.
+
+===TAGS===
+tag1, tag2, tag3`;
+
+  try {
+    const res = await aiComplete({
+      system,
+      user,
+      maxTokens: 4000,
+      claudeModel: "claude-sonnet-4-20250514",
+    });
+
+    const sec = parseSections(res.text, ["TITLE", "EXCERPT", "BODY"]);
+    if (!sec) throw new Error("AI returned unexpected section format");
+
+    const title = sec.TITLE.replace(/^["'#\s]+|["'\s]+$/g, "");
+    const excerpt = sec.EXCERPT.trim();
+    const contentHtml = sec.BODY.replace(/^```html?\s*/i, "").replace(/\s*```$/, "").trim();
+    const keyTakeaways = sec.TAKEAWAYS
+      ? sec.TAKEAWAYS.split(/\r?\n/)
+          .map((l) => l.replace(/^[-*•\d.)\s]+/, "").trim())
+          .filter(Boolean)
+          .slice(0, 5)
+      : [];
+    const faqItems = sec.FAQ
+      ? [...sec.FAQ.matchAll(/Q:\s*(.+)\r?\nA:\s*([\s\S]+?)(?=\r?\nQ:|$)/gi)]
+          .map((m) => ({ q: m[1].trim(), a: m[2].trim() }))
+          .slice(0, 5)
+      : [];
+    const tags = sec.TAGS ? sec.TAGS.split(",").map((t) => t.trim()).filter(Boolean).slice(0, 6) : [category];
+    const slug = slugify(title) || `artikel-${Date.now()}`;
+
+    const { error: insErr } = await db.from("network_articles").upsert(
+      {
+        site_id: site.id,
+        slug,
+        title,
+        excerpt,
+        content_html: contentHtml,
+        category,
+        tags,
+        key_takeaways: keyTakeaways,
+        faq_items: faqItems,
+        reading_minutes: estimateReadingMinutes(contentHtml),
+        status: "published",
+        published_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "site_id,slug" }
+    );
+    if (insErr) throw new Error(insErr.message);
+
+    await db
+      .from("network_sites")
+      .update({
+        last_autopublished_at: new Date().toISOString(),
+        last_autopublish_error: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", site.id);
+
+    return {
+      domain: site.domain,
+      ok: true,
+      title,
+      url: `https://${site.domain}/artikel/${slug}`,
+      provider: res.provider,
+    };
+  } catch (e) {
+    const msg = (e as Error).message || "Warmup publish failed";
+    await db
+      .from("network_sites")
+      .update({ last_autopublish_error: msg.slice(0, 300), updated_at: new Date().toISOString() })
+      .eq("id", site.id);
+    return { domain: site.domain, ok: false, error: msg };
+  }
+}
+
+export async function runNetworkWarmupCron(opts?: { budgetMs?: number; force?: boolean }): Promise<WarmupRunResult[]> {
+  const db = adminDb();
+  if (!db) return [];
+
+  const startedAt = Date.now();
+  const budgetMs = opts?.budgetMs ?? 120_000;
+
+  const { data: sites, error } = await db
+    .from("network_sites")
+    .select("id,domain,last_autopublished_at")
+    .eq("is_active", true)
+    .eq("autopilot_enabled", true)
+    .order("last_autopublished_at", { ascending: true, nullsFirst: true });
+
+  if (error || !sites || sites.length === 0) return [];
+
+  const results: WarmupRunResult[] = [];
+  const twentyHoursMs = 20 * 3600_000;
+
+  for (const s of sites) {
+    if (Date.now() - startedAt > budgetMs) {
+      results.push({ domain: s.domain, ok: true, skipped: "time budget reached (will run next cycle)" });
+      continue;
+    }
+    if (!opts?.force && s.last_autopublished_at) {
+      const elapsed = Date.now() - new Date(s.last_autopublished_at).getTime();
+      if (elapsed < twentyHoursMs) {
+        results.push({ domain: s.domain, ok: true, skipped: "already published today" });
+        continue;
+      }
+    }
+    const r = await publishWarmupArticle(s.id);
+    results.push(r);
+  }
+
+  return results;
+}

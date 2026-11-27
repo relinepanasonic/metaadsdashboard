@@ -167,6 +167,7 @@ export async function PATCH(req: NextRequest) {
     author_name?: string;
     contact_email?: string;
     is_active?: boolean;
+    autopilot_enabled?: boolean;
     warmup_until?: string | null;
   };
 
@@ -186,6 +187,7 @@ export async function PATCH(req: NextRequest) {
   if (body.author_name !== undefined) patch.author_name = body.author_name.trim();
   if (body.contact_email !== undefined) patch.contact_email = body.contact_email.trim();
   if (typeof body.is_active === "boolean") patch.is_active = body.is_active;
+  if (typeof body.autopilot_enabled === "boolean") patch.autopilot_enabled = body.autopilot_enabled;
   if (body.warmup_until !== undefined) patch.warmup_until = body.warmup_until;
 
   const { data, error } = await db.from("network_sites").update(patch).eq("id", body.id).select("*").single();
