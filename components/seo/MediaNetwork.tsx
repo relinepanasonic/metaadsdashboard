@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import CustomSelect from "@/components/CustomSelect";
 import { useWorkspace } from "@/components/WorkspaceProvider";
+import { useSeoSite } from "./SeoSiteProvider";
 
 const PREVIEW_HOST = "https://publisher-web-two.vercel.app";
 
@@ -97,6 +98,7 @@ function CopyChip({ value, label }: { value: string; label?: string }) {
 
 export default function MediaNetwork() {
   const ws = useWorkspace();
+  const { sitesForSelectedBrand } = useSeoSite();
   const [subTab, setSubTab] = useState<"sites" | "publish" | "ledger">("sites");
   const [sites, setSites] = useState<NetworkSiteRow[]>([]);
   const [backlinks, setBacklinks] = useState<BacklinkRow[]>([]);
@@ -142,8 +144,8 @@ export default function MediaNetwork() {
   const [warmingId, setWarmingId] = useState<string | null>(null); // site id or "__all__"
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
-  // Backlink ledger filter + live verifier
-  const [ledgerScope, setLedgerScope] = useState<"workspace" | "all">("all");
+  // Backlink ledger filter + live verifier (defaults to active sidebar workspace)
+  const [ledgerScope, setLedgerScope] = useState<"workspace" | "all">("workspace");
   const [verifying, setVerifying] = useState(false);
   const [verifiedMap, setVerifiedMap] = useState<
     Record<string, { httpStatus: number; found: boolean; actualRel: string | null; checkedAt: string; error?: string }>
@@ -185,11 +187,22 @@ export default function MediaNetwork() {
     );
   }, [sites, search]);
 
-  const visibleBacklinks = useMemo(() => {
-    if (ledgerScope === "all" || !ws.workspace?.name) return backlinks;
-    const want = ws.workspace.name.toLowerCase();
-    return backlinks.filter((b) => (b.client_name ?? "").toLowerCase() === want);
-  }, [backlinks, ledgerScope, ws.workspace?.name]);
+  const workspaceBacklinks = useMemo(() => {
+    const wsName = (ws.workspace?.name ?? "").trim().toLowerCase();
+    const wsDomains = sitesForSelectedBrand.map((s) => s.domain.toLowerCase().replace(/^www\./, "").split("/")[0]).filter(Boolean);
+    if (!wsName && wsDomains.length === 0) return backlinks;
+    return backlinks.filter((b) => {
+      const cn = (b.client_name ?? "").trim().toLowerCase();
+      if (wsName && cn === wsName) return true;
+      const target = (b.target_url ?? "").toLowerCase();
+      return wsDomains.some((d) => target.includes(d));
+    });
+  }, [backlinks, ws.workspace?.name, sitesForSelectedBrand]);
+
+  const visibleBacklinks = useMemo(
+    () => (ledgerScope === "all" ? backlinks : workspaceBacklinks),
+    [ledgerScope, backlinks, workspaceBacklinks]
+  );
 
   const totalArticles = useMemo(() => sites.reduce((a, s) => a + s.article_count, 0), [sites]);
 
@@ -426,7 +439,7 @@ export default function MediaNetwork() {
           {[
             { id: "sites" as const, label: "Websites", count: sites.length, icon: Globe2 },
             { id: "publish" as const, label: "Write & Publish", count: totalArticles, icon: Sparkles },
-            { id: "ledger" as const, label: "Backlink Ledger", count: backlinks.length, icon: Link2 },
+            { id: "ledger" as const, label: "Backlink Ledger", count: workspaceBacklinks.length, icon: Link2 },
           ].map((t) => {
             const Icon = t.icon;
             const active = subTab === t.id;
@@ -941,9 +954,20 @@ export default function MediaNetwork() {
 
           <section className="glass-panel p-5">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-sm font-black text-white">Backlink Report</h2>
+              <h2 className="text-sm font-black text-white">
+                Backlink Report {ledgerScope === "workspace" && ws.workspace?.name ? `· ${ws.workspace.name}` : "· All Workspaces"}
+              </h2>
               <div className="flex flex-wrap items-center gap-2">
                 <div className="flex rounded-lg border border-white/[0.08] bg-[#0b0e14] p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setLedgerScope("workspace")}
+                    className={`rounded-md px-3 py-1 font-semibold ${
+                      ledgerScope === "workspace" ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    {ws.workspace?.name ?? "Workspace"} ({workspaceBacklinks.length})
+                  </button>
                   <button
                     type="button"
                     onClick={() => setLedgerScope("all")}
@@ -952,15 +976,6 @@ export default function MediaNetwork() {
                     }`}
                   >
                     All ({backlinks.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLedgerScope("workspace")}
-                    className={`rounded-md px-3 py-1 font-semibold ${
-                      ledgerScope === "workspace" ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    {ws.workspace?.name ?? "Workspace"}
                   </button>
                 </div>
 
