@@ -28,7 +28,7 @@ export default function Panel({
         </div>
         {right}
       </div>
-      <div className={`min-h-0 flex-1 ${bodyClassName}`}>{children}</div>
+      <div className={`min-h-0 ${/\bh-\[/.test(bodyClassName) ? "" : "flex-1"} ${bodyClassName}`}>{children}</div>
     </div>
   );
 }
