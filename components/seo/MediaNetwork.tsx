@@ -20,6 +20,8 @@ import {
   X,
   Zap,
   Bot,
+  ShieldCheck,
+  Download,
 } from "lucide-react";
 import CustomSelect from "@/components/CustomSelect";
 import { useWorkspace } from "@/components/WorkspaceProvider";
@@ -140,8 +142,12 @@ export default function MediaNetwork() {
   const [warmingId, setWarmingId] = useState<string | null>(null); // site id or "__all__"
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
-  // Backlink ledger filter
+  // Backlink ledger filter + live verifier
   const [ledgerScope, setLedgerScope] = useState<"workspace" | "all">("all");
+  const [verifying, setVerifying] = useState(false);
+  const [verifiedMap, setVerifiedMap] = useState<
+    Record<string, { httpStatus: number; found: boolean; actualRel: string | null; checkedAt: string; error?: string }>
+  >({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -186,6 +192,71 @@ export default function MediaNetwork() {
   }, [backlinks, ledgerScope, ws.workspace?.name]);
 
   const totalArticles = useMemo(() => sites.reduce((a, s) => a + s.article_count, 0), [sites]);
+
+  const ledgerStats = useMemo(() => {
+    const total = visibleBacklinks.length;
+    const domains = new Set(visibleBacklinks.map((b) => b.domain).filter(Boolean)).size;
+    const dofollowCount = visibleBacklinks.filter((b) => b.rel_attr === "dofollow").length;
+    const dofollowPct = total > 0 ? Math.round((dofollowCount / total) * 100) : 0;
+    const verifiedLive = visibleBacklinks.filter((b) => verifiedMap[b.id]?.found).length;
+    return { total, domains, dofollowCount, dofollowPct, verifiedLive };
+  }, [visibleBacklinks, verifiedMap]);
+
+  async function verifyLiveLinks() {
+    if (visibleBacklinks.length === 0) return;
+    setVerifying(true);
+    setToast(null);
+    try {
+      const ids = visibleBacklinks.slice(0, 30).map((b) => b.id);
+      const res = await fetch("/api/seo/network/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      }).then((r) => r.json());
+      if (!res.ok) throw new Error(res.error || "Verification failed");
+      const nextMap = { ...verifiedMap, ...(res.results ?? {}) };
+      setVerifiedMap(nextMap);
+      const liveCount = ids.filter((id) => nextMap[id]?.found).length;
+      setToast({ ok: true, text: `Verified ${ids.length} link(s): ${liveCount} confirmed live in page HTML.` });
+    } catch (e) {
+      setToast({ ok: false, text: (e as Error).message });
+    } finally {
+      setVerifying(false);
+    }
+  }
+
+  function exportLedgerCsv() {
+    if (visibleBacklinks.length === 0) return;
+    const esc = (v: string) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const headers = ["Date", "Client", "Source Domain", "Source Article URL", "Anchor Text", "Target URL", "Link Type", "Live Verified", "Detected Rel"];
+    const lines = [
+      headers.join(","),
+      ...visibleBacklinks.map((b) => {
+        const v = verifiedMap[b.id];
+        return [
+          new Date(b.created_at).toISOString().slice(0, 10),
+          b.client_name ?? "",
+          b.domain,
+          `https://${b.domain}/artikel/${b.article_slug}`,
+          b.anchor_text,
+          b.target_url,
+          b.rel_attr,
+          v ? (v.found ? "LIVE" : `NOT FOUND (HTTP ${v.httpStatus})`) : "Not checked",
+          v?.actualRel ?? "",
+        ]
+          .map(esc)
+          .join(",");
+      }),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const scopeName = ledgerScope === "workspace" && ws.workspace?.name ? ws.workspace.name.toLowerCase().replace(/\s+/g, "-") : "all";
+    a.href = url;
+    a.download = `backlink-report-${scopeName}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   async function addSite() {
     if (!newDomain.trim() || !newBrand.trim()) return;
@@ -834,85 +905,160 @@ export default function MediaNetwork() {
       )}
 
       {/* ==================================================================== */}
-      {/* TAB 3: BACKLINK LEDGER                                               */}
+      {/* TAB 3: BACKLINK LEDGER & REPORT                                      */}
       {/* ==================================================================== */}
       {subTab === "ledger" && (
-        <section className="glass-panel p-5">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-sm font-black text-white">Placed Backlinks</h2>
-            <div className="flex rounded-lg border border-white/[0.08] bg-[#0b0e14] p-0.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setLedgerScope("all")}
-                className={`rounded-md px-3 py-1 font-semibold ${
-                  ledgerScope === "all" ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400 hover:text-white"
-                }`}
-              >
-                All ({backlinks.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setLedgerScope("workspace")}
-                className={`rounded-md px-3 py-1 font-semibold ${
-                  ledgerScope === "workspace" ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400 hover:text-white"
-                }`}
-              >
-                {ws.workspace?.name ?? "Workspace"}
-              </button>
+        <div className="flex flex-col gap-4">
+          {/* Health Summary Strip */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="glass-panel p-4">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Total Backlinks</div>
+              <div className="mt-1 text-2xl font-black text-white">{ledgerStats.total}</div>
+              <div className="text-[11px] text-slate-500">in current filter</div>
+            </div>
+            <div className="glass-panel p-4">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Referring Domains</div>
+              <div className="mt-1 text-2xl font-black text-cyan-300">{ledgerStats.domains}</div>
+              <div className="text-[11px] text-slate-500">unique websites</div>
+            </div>
+            <div className="glass-panel p-4">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Dofollow Ratio</div>
+              <div className="mt-1 text-2xl font-black text-emerald-300">{ledgerStats.dofollowPct}%</div>
+              <div className="text-[11px] text-slate-500">
+                {ledgerStats.total === 0
+                  ? "target 70–85%"
+                  : ledgerStats.total >= 5 && ledgerStats.dofollowPct > 90
+                    ? "mix in 1–2 nofollow"
+                    : "healthy natural mix"}
+              </div>
+            </div>
+            <div className="glass-panel p-4">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Verified Live</div>
+              <div className="mt-1 text-2xl font-black text-white">{ledgerStats.verifiedLive}</div>
+              <div className="text-[11px] text-slate-500">confirmed in live HTML</div>
             </div>
           </div>
 
-          {visibleBacklinks.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-white/[0.08] p-8 text-center text-xs text-slate-500">
-              No backlinks placed yet. Use <strong className="text-cyan-300">Write &amp; Publish</strong> to create your first one.
+          <section className="glass-panel p-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-sm font-black text-white">Backlink Report</h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex rounded-lg border border-white/[0.08] bg-[#0b0e14] p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setLedgerScope("all")}
+                    className={`rounded-md px-3 py-1 font-semibold ${
+                      ledgerScope === "all" ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    All ({backlinks.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLedgerScope("workspace")}
+                    className={`rounded-md px-3 py-1 font-semibold ${
+                      ledgerScope === "workspace" ? "bg-cyan-500/20 text-cyan-200" : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    {ws.workspace?.name ?? "Workspace"}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={verifyLiveLinks}
+                  disabled={verifying || visibleBacklinks.length === 0}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-40"
+                  style={{ boxShadow: "inset 0 0 0 1px rgba(52,211,153,0.35)" }}
+                >
+                  {verifying ? <Loader2 size={13} className="animate-spin" /> : <ShieldCheck size={13} />}
+                  {verifying ? "Checking HTML…" : "Verify Live Links"}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={exportLedgerCsv}
+                  disabled={visibleBacklinks.length === 0}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/[0.08] disabled:opacity-40"
+                >
+                  <Download size={13} /> Export CSV
+                </button>
+              </div>
             </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-white/[0.08] text-[10px] uppercase tracking-wider text-slate-500">
-                  <tr>
-                    <th className="py-2 pr-3">Source Article</th>
-                    <th className="py-2 pr-3">Client</th>
-                    <th className="py-2 pr-3">Anchor</th>
-                    <th className="py-2 pr-3">Target URL</th>
-                    <th className="py-2 pr-3">Type</th>
-                    <th className="py-2">Date</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/[0.05] text-slate-300">
-                  {visibleBacklinks.map((b) => (
-                    <tr key={b.id}>
-                      <td className="py-2.5 pr-3">
-                        <a
-                          href={`https://${b.domain}/artikel/${b.article_slug}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-semibold text-cyan-300 hover:underline"
-                        >
-                          {b.article_title || b.article_slug}
-                        </a>
-                        <div className="text-[10px] text-slate-500">{b.domain}</div>
-                      </td>
-                      <td className="py-2.5 pr-3">{b.client_name ?? "—"}</td>
-                      <td className="py-2.5 pr-3 font-medium text-white">{b.anchor_text}</td>
-                      <td className="max-w-[220px] truncate py-2.5 pr-3">
-                        <a href={b.target_url} target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-cyan-300 hover:underline">
-                          {b.target_url}
-                        </a>
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-300">
-                          {b.rel_attr}
-                        </span>
-                      </td>
-                      <td className="py-2.5 text-slate-500">{new Date(b.created_at).toLocaleDateString("en-GB")}</td>
+
+            {visibleBacklinks.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-white/[0.08] p-8 text-center text-xs text-slate-500">
+                No backlinks placed yet. Use <strong className="text-cyan-300">Write &amp; Publish</strong> to create your first one.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-white/[0.08] text-[10px] uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="py-2 pr-3">Source Article</th>
+                      <th className="py-2 pr-3">Client</th>
+                      <th className="py-2 pr-3">Anchor</th>
+                      <th className="py-2 pr-3">Target URL</th>
+                      <th className="py-2 pr-3">Type</th>
+                      <th className="py-2 pr-3">Live Check</th>
+                      <th className="py-2">Date</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.05] text-slate-300">
+                    {visibleBacklinks.map((b) => {
+                      const v = verifiedMap[b.id];
+                      return (
+                        <tr key={b.id}>
+                          <td className="py-2.5 pr-3">
+                            <a
+                              href={`https://${b.domain}/artikel/${b.article_slug}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="font-semibold text-cyan-300 hover:underline"
+                            >
+                              {b.article_title || b.article_slug}
+                            </a>
+                            <div className="text-[10px] text-slate-500">{b.domain}</div>
+                          </td>
+                          <td className="py-2.5 pr-3">{b.client_name ?? "—"}</td>
+                          <td className="py-2.5 pr-3 font-medium text-white">{b.anchor_text}</td>
+                          <td className="max-w-[200px] truncate py-2.5 pr-3">
+                            <a href={b.target_url} target="_blank" rel="noopener noreferrer" className="text-slate-400 hover:text-cyan-300 hover:underline">
+                              {b.target_url}
+                            </a>
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            <span
+                              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                                b.rel_attr === "dofollow" ? "bg-emerald-500/15 text-emerald-300" : "bg-white/[0.06] text-slate-300"
+                              }`}
+                            >
+                              {b.rel_attr}
+                            </span>
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            {!v ? (
+                              <span className="text-[11px] text-slate-500">—</span>
+                            ) : v.found ? (
+                              <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                                <CheckCircle2 size={10} /> Live ({v.actualRel})
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded bg-rose-500/15 px-2 py-0.5 text-[10px] font-semibold text-rose-300">
+                                <AlertCircle size={10} /> {v.httpStatus ? `Missing (${v.httpStatus})` : "Unreachable"}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 text-slate-500">{new Date(b.created_at).toLocaleDateString("en-GB")}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
       )}
     </div>
   );
