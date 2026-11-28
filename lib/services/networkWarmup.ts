@@ -59,38 +59,42 @@ export async function publishWarmupArticle(siteId: string): Promise<WarmupRunRes
       ? `\nDO NOT repeat or overlap with these already-published titles on this site:\n${existingTitles.map((t) => `- ${t}`).join("\n")}\n`
       : "";
 
-  const system = `You are the senior editor of "${site.brand_name}" (${site.domain}), an independent ${site.niche} publication in ${lang}. Write genuinely helpful, practical, SEO & GEO-friendly editorial articles that real readers and search engines trust. Never include promotional or client backlinks during warmup.`;
+  const system = `You are the senior editor of "${site.brand_name}" (${site.domain}), an independent ${site.niche} publication in ${lang}. Write genuinely helpful, zero-fluff editorial articles engineered for Google SEO, AEO (Answer Engine Optimization / AI Overviews), and GEO (ChatGPT, Gemini, Perplexity citations). Never open with clichés like "Di era digital saat ini". Never include promotional or client backlinks during warmup.`;
 
-  const user = `Pick ONE fresh, specific, high-intent long-tail topic in the "${category}" section for our niche "${site.niche}" (${site.tagline || site.brand_name}), and write a complete original article.
+  const user = `Pick ONE fresh, specific, high-intent question or comparison topic in the "${category}" section for our niche "${site.niche}" (${site.tagline || site.brand_name}), and write a complete original article.
 ${avoidBlock}
-Rules:
-- Language: ${lang}, natural journalistic tone (not robotic, not clickbait).
-- Include concrete numbers, checklists, or step-by-step advice.
+AEO & GEO Rules:
+- Language: ${lang}, clear journalistic tone (zero fluff, no clickbait).
+- Opening paragraph (<p>): Directly answer the main question in 40–60 factual words.
+- Subheadings (<h2>): Use clear question/topic headings, starting each section with a direct 1–2 sentence answer.
+- Include ONE clean HTML <table> (<thead> + <tbody>) summarizing criteria, steps, or comparisons so AI engines can cite it.
 - Do NOT link to any client websites (pure informational warmup article).
 - Return ONLY these exact labelled sections (no code fences):
 
 ===TITLE===
-(Specific, helpful headline, max 72 chars)
+(Specific, helpful SEO/AEO headline, max 72 chars)
 
 ===EXCERPT===
-(Clear 2-sentence summary, max 180 chars)
+(Direct 2-sentence answer summary, max 180 chars)
 
 ===TAKEAWAYS===
-- Bullet 1
-- Bullet 2
-- Bullet 3
+- Factual takeaway 1
+- Factual takeaway 2
+- Factual takeaway 3
 
 ===BODY===
-(Clean semantic HTML using <p>, <h2>, <h3>, <ul>, <ol>, <li>, <blockquote> — 700 to 1000 words, no <h1>)
+(Clean semantic HTML using <p>, <h2>, <h3>, <table>, <ul>, <ol>, <li>, <blockquote> — 750 to 1,000 words, no <h1>)
 
 ===FAQ===
 Q: Common reader question 1?
-A: Clear direct answer 1.
+A: Direct 2-sentence factual answer 1.
 Q: Common reader question 2?
-A: Clear direct answer 2.
+A: Direct 2-sentence factual answer 2.
+Q: Common reader question 3?
+A: Direct 2-sentence factual answer 3.
 
 ===TAGS===
-tag1, tag2, tag3`;
+tag1, tag2, tag3, tag4`;
 
   try {
     const res = await aiComplete({

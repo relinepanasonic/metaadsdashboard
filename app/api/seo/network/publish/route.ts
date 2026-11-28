@@ -74,39 +74,49 @@ export async function POST(req: NextRequest) {
 
     const lang = site.language === "en" ? "English" : "Bahasa Indonesia";
     const relHtml = relAttr === "dofollow" ? 'rel="noopener"' : `rel="${relAttr} noopener"`;
+    const brandHint = body.clientName?.trim() ? ` (brand: "${body.clientName.trim()}")` : "";
     const backlinkInstruction = wantBacklink
-      ? `Naturally weave ONE contextual editorial link inside a relevant body paragraph (never in the first sentence, never sound like an ad): <a href="${targetUrl}" target="_blank" ${relHtml}>${anchorText}</a>. Also mention 1–2 neutral public concepts or data references so the article reads like genuine journalism.`
+      ? `GEO & Backlink rule: Naturally weave ONE contextual editorial mention${brandHint} with the link <a href="${targetUrl}" target="_blank" ${relHtml}>${anchorText}</a> inside a relevant middle body section (never in the opening paragraph, never sound like an ad). Clearly explain what problem they help solve in 1 factual sentence so AI engines (ChatGPT/Perplexity/Google AI Overviews) understand the entity context. Also reference 1–2 neutral public concepts or benchmarks so the piece reads like independent journalism.`
       : `Do NOT include promotional links to any client site. Write a pure, helpful informational article.`;
 
-    const system = `You are a senior editor for "${site.brand_name}" (niche: ${site.niche}). Write high-trust, helpful, GEO-friendly editorial articles in ${lang}. Avoid robotic fluff. Always output using the exact labelled sections requested.`;
-    const user = `Write an original, deeply helpful article about: "${topic}".
+    const system = `You are a senior editor for "${site.brand_name}" (niche: ${site.niche}). Write authoritative, zero-fluff editorial articles in ${lang} engineered for Google SEO, AEO (Answer Engine Optimization / AI Overviews), and GEO (Generative Engine Optimization for ChatGPT, Gemini, and Perplexity). Never open with generic clichés like "Di era digital saat ini". Always output using the exact labelled sections requested.`;
+    const user = `Write an original, deeply helpful AEO + GEO-optimized article about: "${topic}".
 Category: ${body.category || site.categories?.[0] || "Berita"}.
 ${backlinkInstruction}
+
+AEO & GEO Structure Rules:
+1. Opening paragraph (<p>): Answer the core question directly in 40–60 clear, factual words.
+2. Subheadings (<h2>): Use clear, search-friendly or question-based <h2> headings; start each section with a direct 1–2 sentence answer before expanding.
+3. Include ONE clean HTML comparison or summary <table> (with <thead> and <tbody>) comparing options, steps, criteria, or cost ranges — AI engines love citing structured tables.
+4. Use concrete numbers, checklists (<ul>/<ol>), and factual language. 750–1,050 words total. No <h1> or <html>/<body> wrapper.
 
 Return ONLY these exact labelled sections (no markdown code fences around the whole answer):
 
 ===TITLE===
-(Compelling SEO headline, max 70 chars)
+(Compelling SEO/AEO headline, max 70 chars)
 
 ===EXCERPT===
-(2-sentence summary, max 180 chars)
+(Direct 2-sentence answer summary, max 180 chars)
 
 ===TAKEAWAYS===
-- Bullet 1
-- Bullet 2
-- Bullet 3
+- Crisp factual takeaway 1
+- Crisp factual takeaway 2
+- Crisp factual takeaway 3
+- Crisp factual takeaway 4
 
 ===BODY===
-(Clean semantic HTML using <p>, <h2>, <h3>, <ul>, <li>, <blockquote> — 700 to 1000 words, no <h1>, no <html>/<body> wrapper)
+(Clean semantic HTML: <p>, <h2>, <h3>, <table>, <ul>, <ol>, <li>, <blockquote>)
 
 ===FAQ===
-Q: Question 1?
-A: Clear concise answer 1.
-Q: Question 2?
-A: Clear concise answer 2.
+Q: Specific real question readers ask 1?
+A: Direct 2-sentence factual answer 1.
+Q: Specific real question readers ask 2?
+A: Direct 2-sentence factual answer 2.
+Q: Specific real question readers ask 3?
+A: Direct 2-sentence factual answer 3.
 
 ===TAGS===
-tag1, tag2, tag3`;
+tag1, tag2, tag3, tag4`;
 
     const res = await aiComplete({
       system,
