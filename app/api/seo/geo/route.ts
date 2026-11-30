@@ -201,16 +201,52 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, prompt: data });
     }
 
-    // 2. AI-generate 5 realistic prompts tailored to THIS workspace's brand & domain
+    // 2. AI-generate 5 realistic prompts tailored to THIS workspace's ACTUAL live website content
     if (body.action === "suggest") {
       const brand = (body.brandName ?? "").trim() || "this brand";
-      const domain = (body.domain ?? "").trim();
+      const domain = (body.domain ?? "").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+
+      // Fetch live homepage metadata + visible text so AI knows the EXACT niche (e.g. Catholic vs business vs AC)
+      let siteContext = "";
+      if (domain) {
+        try {
+          const siteRes = await fetch(`https://${domain}/`, {
+            signal: AbortSignal.timeout(6000),
+            headers: { "User-Agent": "RelineGeoAudit/1.0" },
+            cache: "no-store",
+          });
+          if (siteRes.ok) {
+            const html = await siteRes.text();
+            const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? "").replace(/\s+/g, " ").trim();
+            const desc =
+              (html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i)?.[1] ??
+                html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']description["']/i)?.[1] ??
+                "")
+                .replace(/\s+/g, " ")
+                .trim();
+            const plain = html
+              .replace(/<(script|style|noscript|svg)[^>]*>[\s\S]*?<\/\1>/gi, " ")
+              .replace(/<[^>]+>/g, " ")
+              .replace(/\s+/g, " ")
+              .trim()
+              .slice(0, 1400);
+            siteContext = `\nLIVE WEBSITE SNAPSHOT (STRICT SOURCE OF TRUTH):\nTitle: ${title}\nMeta Description: ${desc}\nHomepage Text: ${plain}\n`;
+          }
+        } catch {
+          // continue with brand/domain only if unreachable
+        }
+      }
+
       const res = await aiComplete({
-        system: "You generate realistic Indonesian user search prompts that potential customers type into ChatGPT, Gemini, or Perplexity when looking for services or platforms in a specific niche. Return bare JSON only.",
-        user: `Brand: "${brand}"${domain ? `\nWebsite: ${domain}` : ""}
-Generate 5 realistic Indonesian prompts that real users ask AI chatbots where this brand SHOULD ideally be recommended (do NOT include the brand name inside the prompts — use natural buyer/user questions).
+        system:
+          "You generate realistic Indonesian user search prompts that people type into ChatGPT, Gemini, or Perplexity. You MUST strictly stay within the exact niche, religion, audience, and offerings shown in the live website snapshot. Never guess a different religion or industry. Return bare JSON only.",
+        user: `Brand: "${brand}"${domain ? `\nWebsite: https://${domain}` : ""}${siteContext}
+Generate 5 realistic Indonesian prompts that real users ask AI chatbots where this brand SHOULD ideally be recommended.
+STRICT RULES:
+- Match the EXACT niche/religion/products from the live website snapshot above (for example, if the site is Katolik/Kristen, ALL 5 prompts MUST be strictly about Katolik/Kristen — Jadwal Misa, Alkitab Katolik, renungan Katolik/Kristen, paroki, etc.).
+- Do NOT include the brand name "${brand}" inside the prompts — write natural user questions.
 Return bare JSON: {"prompts":["...","...","...","...","..."]}`,
-        maxTokens: 600,
+        maxTokens: 700,
         claudeModel: "claude-sonnet-5",
       });
       let list: string[] = [];
