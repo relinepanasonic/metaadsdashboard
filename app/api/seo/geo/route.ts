@@ -19,7 +19,7 @@ async function requireStaff() {
 
 interface RealAlert {
   id: string;
-  severity: "critical" | "warning" | "info";
+  level: "critical" | "warning" | "info";
   title: string;
   detail: string;
 }
@@ -29,7 +29,7 @@ async function auditLiveSiteForGeo(domain: string | null, backlinkCount: number)
   if (!domain) {
     alerts.push({
       id: "no-site",
-      severity: "warning",
+      level: "warning",
       title: "No website linked to this workspace",
       detail: "Add this workspace's website in SEO #1 -> Websites to run live robots.txt and schema checks.",
     });
@@ -55,14 +55,14 @@ async function auditLiveSiteForGeo(domain: string | null, backlinkCount: number)
       if (blockedBots.length > 0) {
         alerts.push({
           id: "blocked-bots",
-          severity: "critical",
+          level: "critical",
           title: `robots.txt blocks ${blockedBots.join(", ")}`,
           detail: `Update https://${host}/robots.txt to allow these AI crawlers so AI engines can index and cite your pages.`,
         });
       } else {
         alerts.push({
           id: "bots-ok",
-          severity: "info",
+          level: "info",
           title: `AI crawlers allowed on ${host}`,
           detail: "robots.txt does not block GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot, or Google-Extended.",
         });
@@ -71,7 +71,7 @@ async function auditLiveSiteForGeo(domain: string | null, backlinkCount: number)
   } catch {
     alerts.push({
       id: "robots-unreachable",
-      severity: "warning",
+      level: "warning",
       title: `Could not fetch https://${host}/robots.txt`,
       detail: "Check that your website is reachable over HTTPS.",
     });
@@ -91,14 +91,14 @@ async function auditLiveSiteForGeo(domain: string | null, backlinkCount: number)
       if (!hasJsonLd) {
         alerts.push({
           id: "no-jsonld",
-          severity: "warning",
+          level: "warning",
           title: `No JSON-LD structured data found on ${host}`,
           detail: "Add Organization and FAQPage JSON-LD schema to your homepage so AI engines understand your brand entity.",
         });
       } else if (!hasFaq) {
         alerts.push({
           id: "no-faq",
-          severity: "warning",
+          level: "warning",
           title: `Add FAQPage schema to key pages on ${host}`,
           detail: "JSON-LD is present, but FAQPage schema was not detected on the homepage. Structured Q&As raise AI Overview citations.",
         });
@@ -112,14 +112,14 @@ async function auditLiveSiteForGeo(domain: string | null, backlinkCount: number)
   if (backlinkCount === 0) {
     alerts.push({
       id: "no-network-citations",
-      severity: "warning",
+      level: "warning",
       title: "0 editorial citations in your Backlink Network yet",
       detail: "Publish 3–5 comparison or guide articles mentioning this workspace in Backlink Network to strengthen third-party AI citations.",
     });
   } else {
     alerts.push({
       id: "network-citations-ok",
-      severity: "info",
+      level: "info",
       title: `${backlinkCount} editorial citation${backlinkCount === 1 ? "" : "s"} active in Backlink Network`,
       detail: "Independent editorial articles with tables & FAQ schema reinforce your brand entity across AI search engines.",
     });

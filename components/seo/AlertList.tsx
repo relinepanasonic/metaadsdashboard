@@ -11,7 +11,7 @@ export default function AlertList({ alerts }: { alerts: SeoAlert[] }) {
   return (
     <div className="flex flex-col gap-2.5">
       {alerts.map((a, i) => {
-        const s = STYLES[a.level];
+        const s = STYLES[a.level] ?? STYLES.info;
         const Icon = s.icon;
         return (
           <div key={i} className="flex items-start gap-3 rounded-lg p-3" style={{ boxShadow: `inset 0 0 0 1px ${s.ring}` }}>
