@@ -1,0 +1,298 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
+import { getCurrentUser } from "@/lib/auth/currentUser";
+import { aiComplete, parseJsonAnswer } from "@/lib/services/ai";
+
+export const maxDuration = 120;
+
+function adminDb() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+}
+
+async function requireStaff() {
+  const me = await getCurrentUser();
+  return me && me.role !== "client" ? me : null;
+}
+
+interface RealAlert {
+  id: string;
+  severity: "critical" | "warning" | "info";
+  title: string;
+  detail: string;
+}
+
+async function auditLiveSiteForGeo(domain: string | null, backlinkCount: number): Promise<RealAlert[]> {
+  const alerts: RealAlert[] = [];
+  if (!domain) {
+    alerts.push({
+      id: "no-site",
+      severity: "warning",
+      title: "No website linked to this workspace",
+      detail: "Add this workspace's website in SEO #1 -> Websites to run live robots.txt and schema checks.",
+    });
+    return alerts;
+  }
+
+  const host = domain.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+
+  // 1. Live robots.txt check for AI crawlers
+  try {
+    const res = await fetch(`https://${host}/robots.txt`, {
+      signal: AbortSignal.timeout(6000),
+      headers: { "User-Agent": "RelineGeoAudit/1.0" },
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const txt = await res.text();
+      const blockedBots: string[] = [];
+      for (const bot of ["GPTBot", "OAI-SearchBot", "ClaudeBot", "PerplexityBot", "Google-Extended"]) {
+        const rx = new RegExp(`User-agent:\\s*${bot}[\\s\\S]*?Disallow:\\s*/\\s*(?:$|\\r?\\n)`, "i");
+        if (rx.test(txt)) blockedBots.push(bot);
+      }
+      if (blockedBots.length > 0) {
+        alerts.push({
+          id: "blocked-bots",
+          severity: "critical",
+          title: `robots.txt blocks ${blockedBots.join(", ")}`,
+          detail: `Update https://${host}/robots.txt to allow these AI crawlers so AI engines can index and cite your pages.`,
+        });
+      } else {
+        alerts.push({
+          id: "bots-ok",
+          severity: "info",
+          title: `AI crawlers allowed on ${host}`,
+          detail: "robots.txt does not block GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot, or Google-Extended.",
+        });
+      }
+    }
+  } catch {
+    alerts.push({
+      id: "robots-unreachable",
+      severity: "warning",
+      title: `Could not fetch https://${host}/robots.txt`,
+      detail: "Check that your website is reachable over HTTPS.",
+    });
+  }
+
+  // 2. Live homepage JSON-LD schema check
+  try {
+    const res = await fetch(`https://${host}/`, {
+      signal: AbortSignal.timeout(6000),
+      headers: { "User-Agent": "RelineGeoAudit/1.0" },
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const html = await res.text();
+      const hasJsonLd = /application\/ld\+json/i.test(html);
+      const hasFaq = /FAQPage/i.test(html);
+      if (!hasJsonLd) {
+        alerts.push({
+          id: "no-jsonld",
+          severity: "warning",
+          title: `No JSON-LD structured data found on ${host}`,
+          detail: "Add Organization and FAQPage JSON-LD schema to your homepage so AI engines understand your brand entity.",
+        });
+      } else if (!hasFaq) {
+        alerts.push({
+          id: "no-faq",
+          severity: "warning",
+          title: `Add FAQPage schema to key pages on ${host}`,
+          detail: "JSON-LD is present, but FAQPage schema was not detected on the homepage. Structured Q&As raise AI Overview citations.",
+        });
+      }
+    }
+  } catch {
+    // skip if unreachable
+  }
+
+  // 3. Backlink Network GEO citations signal
+  if (backlinkCount === 0) {
+    alerts.push({
+      id: "no-network-citations",
+      severity: "warning",
+      title: "0 editorial citations in your Backlink Network yet",
+      detail: "Publish 3–5 comparison or guide articles mentioning this workspace in Backlink Network to strengthen third-party AI citations.",
+    });
+  } else {
+    alerts.push({
+      id: "network-citations-ok",
+      severity: "info",
+      title: `${backlinkCount} editorial citation${backlinkCount === 1 ? "" : "s"} active in Backlink Network`,
+      detail: "Independent editorial articles with tables & FAQ schema reinforce your brand entity across AI search engines.",
+    });
+  }
+
+  return alerts;
+}
+
+export async function GET(req: NextRequest) {
+  if (!(await requireStaff())) return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
+  const db = adminDb();
+  if (!db) return NextResponse.json({ ok: false, error: "SUPABASE_SERVICE_ROLE_KEY not configured" }, { status: 500 });
+
+  const clientId = (req.nextUrl.searchParams.get("clientId") ?? "").trim();
+  const domain = (req.nextUrl.searchParams.get("domain") ?? "").trim() || null;
+  const brandName = (req.nextUrl.searchParams.get("brandName") ?? "").trim();
+
+  if (!clientId) return NextResponse.json({ ok: true, prompts: [], alerts: [], needsMigration: false });
+
+  const [promptsRes, blRes] = await Promise.all([
+    db.from("geo_prompts").select("*").eq("client_id", clientId).order("created_at", { ascending: false }),
+    db.from("network_backlinks").select("id,client_name,target_url"),
+  ]);
+
+  if (promptsRes.error) {
+    const missing = /geo_prompts|does not exist|schema cache/i.test(promptsRes.error.message);
+    return NextResponse.json(
+      { ok: false, needsMigration: missing, error: missing ? "Run migration 0036_geo_tracker.sql in Supabase first." : promptsRes.error.message },
+      { status: 500 }
+    );
+  }
+
+  const host = domain ? domain.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0] : "";
+  const wsName = brandName.toLowerCase();
+  const backlinkCount = (blRes.data ?? []).filter((b) => {
+    const cn = ((b.client_name as string | null) ?? "").trim().toLowerCase();
+    const t = ((b.target_url as string | null) ?? "").toLowerCase();
+    return (wsName && cn === wsName) || (host && t.includes(host));
+  }).length;
+
+  const alerts = await auditLiveSiteForGeo(domain, backlinkCount);
+
+  return NextResponse.json({
+    ok: true,
+    prompts: promptsRes.data ?? [],
+    alerts,
+    backlinkCount,
+  });
+}
+
+export async function POST(req: NextRequest) {
+  if (!(await requireStaff())) return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
+  const db = adminDb();
+  if (!db) return NextResponse.json({ ok: false, error: "SUPABASE_SERVICE_ROLE_KEY not configured" }, { status: 500 });
+
+  const body = (await req.json().catch(() => ({}))) as {
+    action?: "add" | "suggest" | "check";
+    clientId?: string;
+    brandName?: string;
+    domain?: string;
+    prompt?: string;
+    promptId?: string;
+  };
+
+  const clientId = (body.clientId ?? "").trim();
+  if (!clientId) return NextResponse.json({ ok: false, error: "Missing workspace clientId" }, { status: 400 });
+
+  // 1. Add a single custom prompt
+  if (body.action === "add") {
+    const prompt = (body.prompt ?? "").trim();
+    if (!prompt) return NextResponse.json({ ok: false, error: "Enter a prompt to track" }, { status: 400 });
+    const { data, error } = await db
+      .from("geo_prompts")
+      .insert({ client_id: clientId, prompt, engine: "Claude" })
+      .select("*")
+      .single();
+    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+    return NextResponse.json({ ok: true, prompt: data });
+  }
+
+  // 2. AI-generate 5 realistic prompts tailored to THIS workspace's brand & domain
+  if (body.action === "suggest") {
+    const brand = (body.brandName ?? "").trim() || "this brand";
+    const domain = (body.domain ?? "").trim();
+    const res = await aiComplete({
+      system: "You generate realistic Indonesian user search prompts that potential customers type into ChatGPT, Gemini, or Perplexity when looking for services or platforms in a specific niche. Return bare JSON only.",
+      user: `Brand: "${brand}"${domain ? `\nWebsite: ${domain}` : ""}
+Generate 5 realistic Indonesian prompts that real users ask AI chatbots where this brand SHOULD ideally be recommended (do NOT include the brand name inside the prompts — use natural buyer/user questions).
+Return bare JSON: {"prompts":["...","...","...","...","..."]}`,
+      maxTokens: 600,
+      claudeModel: "claude-sonnet-4-20250514",
+    });
+    const parsed = parseJsonAnswer<{ prompts?: string[] }>(res.text);
+    const list = (parsed.prompts ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 6);
+    if (list.length === 0) return NextResponse.json({ ok: false, error: "Could not generate prompts" }, { status: 500 });
+
+    const { data, error } = await db
+      .from("geo_prompts")
+      .insert(list.map((prompt) => ({ client_id: clientId, prompt, engine: res.provider === "qwen" ? "Qwen" : "Claude" })))
+      .select("*");
+    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+    return NextResponse.json({ ok: true, prompts: data });
+  }
+
+  // 3. Run real AI citation check on 1 prompt or all prompts for this workspace
+  if (body.action === "check") {
+    const brand = (body.brandName ?? "").trim();
+    const domain = (body.domain ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0];
+
+    let q = db.from("geo_prompts").select("*").eq("client_id", clientId).order("created_at", { ascending: false }).limit(8);
+    if (body.promptId) q = q.eq("id", body.promptId);
+    const { data: rows, error } = await q;
+    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+    if (!rows || rows.length === 0) return NextResponse.json({ ok: false, error: "Add prompts first before running a check." }, { status: 400 });
+
+    const brandNeedle = brand.toLowerCase();
+    let checked = 0;
+
+    for (const row of rows) {
+      // Ask the AI the raw user prompt neutrally (unbiased!)
+      const ans = await aiComplete({
+        system: "You are a helpful AI assistant answering a user in Indonesia. Give a concise, factual answer (3–5 sentences) naming the top specific brands, websites, or platforms you recommend for this query.",
+        user: row.prompt as string,
+        maxTokens: 450,
+        claudeModel: "claude-sonnet-4-20250514",
+      });
+
+      const lower = ans.text.toLowerCase();
+      const mentioned = Boolean((brandNeedle && lower.includes(brandNeedle)) || (domain && lower.includes(domain)));
+
+      // Extract competitor/brand names mentioned in the answer
+      let competitors: string[] = [];
+      try {
+        const ext = await aiComplete({
+          system: "Extract up to 4 specific brand, company, or website names recommended in the text below (excluding the target brand). Return bare JSON: {\"competitors\":[\"...\"]}",
+          user: `Target brand to exclude: "${brand}" (${domain})\n\nText:\n${ans.text}`,
+          maxTokens: 200,
+          claudeModel: "claude-sonnet-4-20250514",
+        });
+        const parsed = parseJsonAnswer<{ competitors?: string[] }>(ext.text);
+        competitors = (parsed.competitors ?? []).map((c) => c.trim()).filter(Boolean).slice(0, 4);
+      } catch {
+        competitors = [];
+      }
+
+      await db
+        .from("geo_prompts")
+        .update({
+          engine: ans.provider === "qwen" ? "Qwen" : "Claude",
+          mentioned,
+          competitors,
+          answer_excerpt: ans.text.slice(0, 500),
+          checked_at: new Date().toISOString(),
+        })
+        .eq("id", row.id);
+      checked++;
+    }
+
+    return NextResponse.json({ ok: true, checked });
+  }
+
+  return NextResponse.json({ ok: false, error: "Invalid action" }, { status: 400 });
+}
+
+export async function DELETE(req: NextRequest) {
+  if (!(await requireStaff())) return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
+  const db = adminDb();
+  if (!db) return NextResponse.json({ ok: false, error: "SUPABASE_SERVICE_ROLE_KEY not configured" }, { status: 500 });
+
+  const id = req.nextUrl.searchParams.get("id");
+  if (!id) return NextResponse.json({ ok: false, error: "Missing id" }, { status: 400 });
+
+  const { error } = await db.from("geo_prompts").delete().eq("id", id);
+  if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+  return NextResponse.json({ ok: true });
+}
