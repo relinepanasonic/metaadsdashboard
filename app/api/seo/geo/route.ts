@@ -171,117 +171,128 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await requireStaff())) return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
-  const db = adminDb();
-  if (!db) return NextResponse.json({ ok: false, error: "SUPABASE_SERVICE_ROLE_KEY not configured" }, { status: 500 });
+  try {
+    if (!(await requireStaff())) return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
+    const db = adminDb();
+    if (!db) return NextResponse.json({ ok: false, error: "SUPABASE_SERVICE_ROLE_KEY not configured" }, { status: 500 });
 
-  const body = (await req.json().catch(() => ({}))) as {
-    action?: "add" | "suggest" | "check";
-    clientId?: string;
-    brandName?: string;
-    domain?: string;
-    prompt?: string;
-    promptId?: string;
-  };
+    const body = (await req.json().catch(() => ({}))) as {
+      action?: "add" | "suggest" | "check";
+      clientId?: string;
+      brandName?: string;
+      domain?: string;
+      prompt?: string;
+      promptId?: string;
+    };
 
-  const clientId = (body.clientId ?? "").trim();
-  if (!clientId) return NextResponse.json({ ok: false, error: "Missing workspace clientId" }, { status: 400 });
+    const clientId = (body.clientId ?? "").trim();
+    if (!clientId) return NextResponse.json({ ok: false, error: "Missing workspace clientId" }, { status: 400 });
 
-  // 1. Add a single custom prompt
-  if (body.action === "add") {
-    const prompt = (body.prompt ?? "").trim();
-    if (!prompt) return NextResponse.json({ ok: false, error: "Enter a prompt to track" }, { status: 400 });
-    const { data, error } = await db
-      .from("geo_prompts")
-      .insert({ client_id: clientId, prompt, engine: "Claude" })
-      .select("*")
-      .single();
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
-    return NextResponse.json({ ok: true, prompt: data });
-  }
-
-  // 2. AI-generate 5 realistic prompts tailored to THIS workspace's brand & domain
-  if (body.action === "suggest") {
-    const brand = (body.brandName ?? "").trim() || "this brand";
-    const domain = (body.domain ?? "").trim();
-    const res = await aiComplete({
-      system: "You generate realistic Indonesian user search prompts that potential customers type into ChatGPT, Gemini, or Perplexity when looking for services or platforms in a specific niche. Return bare JSON only.",
-      user: `Brand: "${brand}"${domain ? `\nWebsite: ${domain}` : ""}
-Generate 5 realistic Indonesian prompts that real users ask AI chatbots where this brand SHOULD ideally be recommended (do NOT include the brand name inside the prompts — use natural buyer/user questions).
-Return bare JSON: {"prompts":["...","...","...","...","..."]}`,
-      maxTokens: 600,
-      claudeModel: "claude-sonnet-4-20250514",
-    });
-    const parsed = parseJsonAnswer<{ prompts?: string[] }>(res.text);
-    const list = (parsed.prompts ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 6);
-    if (list.length === 0) return NextResponse.json({ ok: false, error: "Could not generate prompts" }, { status: 500 });
-
-    const { data, error } = await db
-      .from("geo_prompts")
-      .insert(list.map((prompt) => ({ client_id: clientId, prompt, engine: res.provider === "qwen" ? "Qwen" : "Claude" })))
-      .select("*");
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
-    return NextResponse.json({ ok: true, prompts: data });
-  }
-
-  // 3. Run real AI citation check on 1 prompt or all prompts for this workspace
-  if (body.action === "check") {
-    const brand = (body.brandName ?? "").trim();
-    const domain = (body.domain ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0];
-
-    let q = db.from("geo_prompts").select("*").eq("client_id", clientId).order("created_at", { ascending: false }).limit(8);
-    if (body.promptId) q = q.eq("id", body.promptId);
-    const { data: rows, error } = await q;
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-    if (!rows || rows.length === 0) return NextResponse.json({ ok: false, error: "Add prompts first before running a check." }, { status: 400 });
-
-    const brandNeedle = brand.toLowerCase();
-    let checked = 0;
-
-    for (const row of rows) {
-      // Ask the AI the raw user prompt neutrally (unbiased!)
-      const ans = await aiComplete({
-        system: "You are a helpful AI assistant answering a user in Indonesia. Give a concise, factual answer (3–5 sentences) naming the top specific brands, websites, or platforms you recommend for this query.",
-        user: row.prompt as string,
-        maxTokens: 450,
-        claudeModel: "claude-sonnet-4-20250514",
-      });
-
-      const lower = ans.text.toLowerCase();
-      const mentioned = Boolean((brandNeedle && lower.includes(brandNeedle)) || (domain && lower.includes(domain)));
-
-      // Extract competitor/brand names mentioned in the answer
-      let competitors: string[] = [];
-      try {
-        const ext = await aiComplete({
-          system: "Extract up to 4 specific brand, company, or website names recommended in the text below (excluding the target brand). Return bare JSON: {\"competitors\":[\"...\"]}",
-          user: `Target brand to exclude: "${brand}" (${domain})\n\nText:\n${ans.text}`,
-          maxTokens: 200,
-          claudeModel: "claude-sonnet-4-20250514",
-        });
-        const parsed = parseJsonAnswer<{ competitors?: string[] }>(ext.text);
-        competitors = (parsed.competitors ?? []).map((c) => c.trim()).filter(Boolean).slice(0, 4);
-      } catch {
-        competitors = [];
-      }
-
-      await db
+    // 1. Add a single custom prompt
+    if (body.action === "add") {
+      const prompt = (body.prompt ?? "").trim();
+      if (!prompt) return NextResponse.json({ ok: false, error: "Enter a prompt to track" }, { status: 400 });
+      const { data, error } = await db
         .from("geo_prompts")
-        .update({
-          engine: ans.provider === "qwen" ? "Qwen" : "Claude",
-          mentioned,
-          competitors,
-          answer_excerpt: ans.text.slice(0, 500),
-          checked_at: new Date().toISOString(),
-        })
-        .eq("id", row.id);
-      checked++;
+        .insert({ client_id: clientId, prompt, engine: "Claude" })
+        .select("*")
+        .single();
+      if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+      return NextResponse.json({ ok: true, prompt: data });
     }
 
-    return NextResponse.json({ ok: true, checked });
-  }
+    // 2. AI-generate 5 realistic prompts tailored to THIS workspace's brand & domain
+    if (body.action === "suggest") {
+      const brand = (body.brandName ?? "").trim() || "this brand";
+      const domain = (body.domain ?? "").trim();
+      const res = await aiComplete({
+        system: "You generate realistic Indonesian user search prompts that potential customers type into ChatGPT, Gemini, or Perplexity when looking for services or platforms in a specific niche. Return bare JSON only.",
+        user: `Brand: "${brand}"${domain ? `\nWebsite: ${domain}` : ""}
+Generate 5 realistic Indonesian prompts that real users ask AI chatbots where this brand SHOULD ideally be recommended (do NOT include the brand name inside the prompts — use natural buyer/user questions).
+Return bare JSON: {"prompts":["...","...","...","...","..."]}`,
+        maxTokens: 600,
+        claudeModel: "claude-sonnet-5",
+      });
+      let list: string[] = [];
+      try {
+        const parsed = parseJsonAnswer<{ prompts?: string[] }>(res.text);
+        list = (parsed.prompts ?? []).map((p) => p.trim()).filter(Boolean).slice(0, 6);
+      } catch {
+        list = res.text
+          .split(/\r?\n/)
+          .map((l) => l.replace(/^[-*•\d.)\s"]+|[",]+$/g, "").trim())
+          .filter((l) => l.length > 10)
+          .slice(0, 5);
+      }
+      if (list.length === 0) return NextResponse.json({ ok: false, error: "Could not generate prompts. Please try again." }, { status: 500 });
 
-  return NextResponse.json({ ok: false, error: "Invalid action" }, { status: 400 });
+      const { data, error } = await db
+        .from("geo_prompts")
+        .insert(list.map((prompt) => ({ client_id: clientId, prompt, engine: res.provider === "qwen" ? "Qwen" : "Claude" })))
+        .select("*");
+      if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+      return NextResponse.json({ ok: true, prompts: data });
+    }
+
+    // 3. Run real AI citation check on 1 prompt or all prompts for this workspace
+    if (body.action === "check") {
+      const brand = (body.brandName ?? "").trim();
+      const domain = (body.domain ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0];
+
+      let q = db.from("geo_prompts").select("*").eq("client_id", clientId).order("created_at", { ascending: false }).limit(8);
+      if (body.promptId) q = q.eq("id", body.promptId);
+      const { data: rows, error } = await q;
+      if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+      if (!rows || rows.length === 0) return NextResponse.json({ ok: false, error: "Add prompts first before running a check." }, { status: 400 });
+
+      const brandNeedle = brand.toLowerCase();
+      let checked = 0;
+
+      for (const row of rows) {
+        const ans = await aiComplete({
+          system: "You are a helpful AI assistant answering a user in Indonesia. Give a concise, factual answer (3–5 sentences) naming the top specific brands, websites, or platforms you recommend for this query.",
+          user: row.prompt as string,
+          maxTokens: 450,
+          claudeModel: "claude-sonnet-5",
+        });
+
+        const lower = ans.text.toLowerCase();
+        const mentioned = Boolean((brandNeedle && lower.includes(brandNeedle)) || (domain && lower.includes(domain)));
+
+        let competitors: string[] = [];
+        try {
+          const ext = await aiComplete({
+            system: "Extract up to 4 specific brand, company, or website names recommended in the text below (excluding the target brand). Return bare JSON: {\"competitors\":[\"...\"]}",
+            user: `Target brand to exclude: "${brand}" (${domain})\n\nText:\n${ans.text}`,
+            maxTokens: 200,
+            claudeModel: "claude-sonnet-5",
+          });
+          const parsed = parseJsonAnswer<{ competitors?: string[] }>(ext.text);
+          competitors = (parsed.competitors ?? []).map((c) => c.trim()).filter(Boolean).slice(0, 4);
+        } catch {
+          competitors = [];
+        }
+
+        await db
+          .from("geo_prompts")
+          .update({
+            engine: ans.provider === "qwen" ? "Qwen" : "Claude",
+            mentioned,
+            competitors,
+            answer_excerpt: ans.text.slice(0, 500),
+            checked_at: new Date().toISOString(),
+          })
+          .eq("id", row.id);
+        checked++;
+      }
+
+      return NextResponse.json({ ok: true, checked });
+    }
+
+    return NextResponse.json({ ok: false, error: "Invalid action" }, { status: 400 });
+  } catch (e) {
+    return NextResponse.json({ ok: false, error: (e as Error).message || "Unexpected server error" }, { status: 500 });
+  }
 }
 
 export async function DELETE(req: NextRequest) {

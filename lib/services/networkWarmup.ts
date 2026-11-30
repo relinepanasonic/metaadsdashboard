@@ -101,7 +101,7 @@ tag1, tag2, tag3, tag4`;
       system,
       user,
       maxTokens: 4000,
-      claudeModel: "claude-sonnet-4-20250514",
+      claudeModel: "claude-sonnet-5",
     });
 
     const sec = parseSections(res.text, ["TITLE", "EXCERPT", "BODY"]);
