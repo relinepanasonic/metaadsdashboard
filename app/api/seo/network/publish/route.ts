@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { getCurrentUser } from "@/lib/auth/currentUser";
 import { aiComplete, parseSections } from "@/lib/services/ai";
+import { pickCoverImage } from "@/lib/services/networkMedia";
 
 export const maxDuration = 120;
 
@@ -164,6 +165,7 @@ tag1, tag2, tag3, tag4`;
   }
 
   const slug = slugify(title) || `artikel-${Date.now()}`;
+  const cover = pickCoverImage(site.niche || "", title);
   const { data: saved, error: saveErr } = await db
     .from("network_articles")
     .upsert(
@@ -173,6 +175,8 @@ tag1, tag2, tag3, tag4`;
         title,
         excerpt,
         content_html: contentHtml,
+        cover_image_url: cover.url,
+        cover_image_alt: cover.alt,
         category: body.category || site.categories?.[0] || "Berita",
         tags,
         key_takeaways: keyTakeaways,

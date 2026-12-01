@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { aiComplete, parseSections } from "@/lib/services/ai";
+import { fetchTrendHeadlineForNiche, pickCoverImage } from "@/lib/services/networkMedia";
 
 function adminDb() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -59,9 +60,18 @@ export async function publishWarmupArticle(siteId: string): Promise<WarmupRunRes
       ? `\nDO NOT repeat or overlap with these already-published titles on this site:\n${existingTitles.map((t) => `- ${t}`).join("\n")}\n`
       : "";
 
+  // Newsroom & Magazine sites use today's public RSS headline as a fresh Trend-to-Analysis hook (never copy/rewrite)
+  const useTrendHook = site.template === "newsroom" || site.template === "magazine";
+  const trend = useTrendHook ? await fetchTrendHeadlineForNiche(site.niche, existingTitles) : null;
+  const topicInstruction = trend
+    ? `TODAY'S REAL TREND HOOK (from public Indonesian news headlines — DO NOT copy or paraphrase the news article; instead write an ORIGINAL "Dampak & Panduan Praktis" analysis inspired by this current event):
+Headline: "${trend.title}" (${trend.source})
+Angle: Explain what this development means for our readers in "${site.niche}" and give concrete steps, a comparison/impact table, and actionable advice.`
+    : `Pick ONE fresh, specific, high-intent question or comparison topic in the "${category}" section for our niche "${site.niche}" (${site.tagline || site.brand_name}), and write a complete original article.`;
+
   const system = `You are the senior editor of "${site.brand_name}" (${site.domain}), an independent ${site.niche} publication in ${lang}. Write genuinely helpful, zero-fluff editorial articles engineered for Google SEO, AEO (Answer Engine Optimization / AI Overviews), and GEO (ChatGPT, Gemini, Perplexity citations). Never open with clichés like "Di era digital saat ini". Never include promotional or client backlinks during warmup.`;
 
-  const user = `Pick ONE fresh, specific, high-intent question or comparison topic in the "${category}" section for our niche "${site.niche}" (${site.tagline || site.brand_name}), and write a complete original article.
+  const user = `${topicInstruction}
 ${avoidBlock}
 AEO & GEO Rules:
 - Language: ${lang}, clear journalistic tone (zero fluff, no clickbait).
@@ -123,6 +133,7 @@ tag1, tag2, tag3, tag4`;
       : [];
     const tags = sec.TAGS ? sec.TAGS.split(",").map((t) => t.trim()).filter(Boolean).slice(0, 6) : [category];
     const slug = slugify(title) || `artikel-${Date.now()}`;
+    const cover = pickCoverImage(site.niche, title);
 
     const { error: insErr } = await db.from("network_articles").upsert(
       {
@@ -131,6 +142,8 @@ tag1, tag2, tag3, tag4`;
         title,
         excerpt,
         content_html: contentHtml,
+        cover_image_url: cover.url,
+        cover_image_alt: cover.alt,
         category,
         tags,
         key_takeaways: keyTakeaways,
