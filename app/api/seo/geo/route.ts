@@ -1,9 +1,136 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import Anthropic from "@anthropic-ai/sdk";
 import { getCurrentUser } from "@/lib/auth/currentUser";
 import { aiComplete, parseJsonAnswer } from "@/lib/services/ai";
 
 export const maxDuration = 120;
+
+type EngineName = "Claude" | "ChatGPT" | "Gemini" | "Qwen" | "DeepSeek";
+
+interface EngineCheckResult {
+  mentioned: boolean;
+  excerpt: string;
+  error?: string;
+}
+
+const NEUTRAL_SYSTEM =
+  "You are a helpful AI assistant answering a user in Indonesia. Give a concise, factual answer (3–5 sentences) naming the top specific brands, websites, or platforms you recommend for this query.";
+
+function getConfiguredEngines(): EngineName[] {
+  const openrouter = Boolean(process.env.OPENROUTER_API_KEY);
+  const engines: EngineName[] = [];
+  if (process.env.ANTHROPIC_API_KEY || openrouter) engines.push("Claude");
+  if (process.env.OPENAI_API_KEY || openrouter) engines.push("ChatGPT");
+  if (process.env.GEMINI_API_KEY || openrouter) engines.push("Gemini");
+  if (process.env.DASHSCOPE_API_KEY || openrouter) engines.push("Qwen");
+  if (process.env.DEEPSEEK_API_KEY || openrouter) engines.push("DeepSeek");
+  return engines;
+}
+
+async function callOpenAiCompat(baseUrl: string, apiKey: string, model: string, prompt: string): Promise<string> {
+  const res = await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({
+      model,
+      max_tokens: 420,
+      messages: [
+        { role: "system", content: NEUTRAL_SYSTEM },
+        { role: "user", content: prompt },
+      ],
+    }),
+    signal: AbortSignal.timeout(25_000),
+    cache: "no-store",
+  });
+  const json = (await res.json().catch(() => ({}))) as {
+    choices?: { message?: { content?: string } }[];
+    error?: { message?: string };
+  };
+  if (!res.ok) throw new Error(json.error?.message || `HTTP ${res.status}`);
+  const text = json.choices?.[0]?.message?.content?.trim();
+  if (!text) throw new Error("Empty answer");
+  return text;
+}
+
+async function queryEngine(engine: EngineName, prompt: string): Promise<string> {
+  const orKey = process.env.OPENROUTER_API_KEY;
+  const orBase = "https://openrouter.ai/api/v1";
+
+  if (engine === "Claude") {
+    if (process.env.ANTHROPIC_API_KEY) {
+      const client = new Anthropic();
+      const resp = await client.messages.create({
+        model: "claude-sonnet-5",
+        max_tokens: 420,
+        system: NEUTRAL_SYSTEM,
+        messages: [{ role: "user", content: prompt }],
+      });
+      return resp.content
+        .filter((b): b is Anthropic.TextBlock => b.type === "text")
+        .map((b) => b.text)
+        .join("")
+        .trim();
+    }
+    if (orKey) return callOpenAiCompat(orBase, orKey, "anthropic/claude-sonnet-4", prompt);
+    throw new Error("No Anthropic or OpenRouter key");
+  }
+
+  if (engine === "ChatGPT") {
+    if (process.env.OPENAI_API_KEY) {
+      return callOpenAiCompat("https://api.openai.com/v1", process.env.OPENAI_API_KEY, "gpt-4o-mini", prompt);
+    }
+    if (orKey) return callOpenAiCompat(orBase, orKey, "openai/gpt-4o-mini", prompt);
+    throw new Error("No OpenAI or OpenRouter key");
+  }
+
+  if (engine === "Gemini") {
+    if (process.env.GEMINI_API_KEY) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: NEUTRAL_SYSTEM }] },
+          contents: [{ parts: [{ text: prompt }] }],
+        }),
+        signal: AbortSignal.timeout(25_000),
+        cache: "no-store",
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        candidates?: { content?: { parts?: { text?: string }[] } }[];
+        error?: { message?: string };
+      };
+      if (!res.ok) throw new Error(json.error?.message || `HTTP ${res.status}`);
+      return (json.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? "").join("").trim();
+    }
+    if (orKey) return callOpenAiCompat(orBase, orKey, "google/gemini-2.5-flash", prompt);
+    throw new Error("No Gemini or OpenRouter key");
+  }
+
+  if (engine === "Qwen") {
+    if (orKey) return callOpenAiCompat(orBase, orKey, process.env.QWEN_MODEL || "qwen/qwen-plus", prompt);
+    if (process.env.DASHSCOPE_API_KEY) {
+      return callOpenAiCompat(
+        process.env.QWEN_BASE_URL || "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+        process.env.DASHSCOPE_API_KEY,
+        "qwen-plus",
+        prompt
+      );
+    }
+    throw new Error("No OpenRouter or DashScope key");
+  }
+
+  if (engine === "DeepSeek") {
+    if (process.env.DEEPSEEK_API_KEY) {
+      return callOpenAiCompat("https://api.deepseek.com/v1", process.env.DEEPSEEK_API_KEY, "deepseek-chat", prompt);
+    }
+    if (orKey) return callOpenAiCompat(orBase, orKey, "deepseek/deepseek-chat", prompt);
+    throw new Error("No DeepSeek or OpenRouter key");
+  }
+
+  throw new Error(`Unknown engine: ${engine}`);
+}
 
 function adminDb() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -167,6 +294,7 @@ export async function GET(req: NextRequest) {
     prompts: promptsRes.data ?? [],
     alerts,
     backlinkCount,
+    configuredEngines: getConfiguredEngines(),
   });
 }
 
@@ -270,10 +398,14 @@ Return bare JSON: {"prompts":["...","...","...","...","..."]}`,
       return NextResponse.json({ ok: true, prompts: data });
     }
 
-    // 3. Run real AI citation check on 1 prompt or all prompts for this workspace
+    // 3. Run real multi-engine AI citation check (Claude, ChatGPT, Gemini, Qwen, DeepSeek)
     if (body.action === "check") {
       const brand = (body.brandName ?? "").trim();
       const domain = (body.domain ?? "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0];
+      const engines = getConfiguredEngines();
+      if (engines.length === 0) {
+        return NextResponse.json({ ok: false, error: "No AI API keys configured (ANTHROPIC_API_KEY or OPENROUTER_API_KEY)." }, { status: 500 });
+      }
 
       let q = db.from("geo_prompts").select("*").eq("client_id", clientId).order("created_at", { ascending: false }).limit(8);
       if (body.promptId) q = q.eq("id", body.promptId);
@@ -285,44 +417,59 @@ Return bare JSON: {"prompts":["...","...","...","...","..."]}`,
       let checked = 0;
 
       for (const row of rows) {
-        const ans = await aiComplete({
-          system: "You are a helpful AI assistant answering a user in Indonesia. Give a concise, factual answer (3–5 sentences) naming the top specific brands, websites, or platforms you recommend for this query.",
-          user: row.prompt as string,
-          maxTokens: 450,
-          claudeModel: "claude-sonnet-5",
-        });
+        const engineResults: Record<string, EngineCheckResult> = {};
+        const successfulTexts: string[] = [];
 
-        const lower = ans.text.toLowerCase();
-        const mentioned = Boolean((brandNeedle && lower.includes(brandNeedle)) || (domain && lower.includes(domain)));
+        await Promise.all(
+          engines.map(async (eng) => {
+            try {
+              const text = await queryEngine(eng, row.prompt as string);
+              const lower = text.toLowerCase();
+              const hit = Boolean((brandNeedle && lower.includes(brandNeedle)) || (domain && lower.includes(domain)));
+              engineResults[eng] = { mentioned: hit, excerpt: text.slice(0, 500) };
+              successfulTexts.push(`[${eng}] ${text}`);
+            } catch (err) {
+              engineResults[eng] = { mentioned: false, excerpt: "", error: (err as Error).message.slice(0, 120) };
+            }
+          })
+        );
+
+        const validEntries = Object.entries(engineResults).filter(([, v]) => !v.error);
+        const anyMentioned = validEntries.some(([, v]) => v.mentioned);
+        const primaryText = validEntries[0]?.[1]?.excerpt ?? "";
 
         let competitors: string[] = [];
-        try {
-          const ext = await aiComplete({
-            system: "Extract up to 4 specific brand, company, or website names recommended in the text below (excluding the target brand). Return bare JSON: {\"competitors\":[\"...\"]}",
-            user: `Target brand to exclude: "${brand}" (${domain})\n\nText:\n${ans.text}`,
-            maxTokens: 200,
-            claudeModel: "claude-sonnet-5",
-          });
-          const parsed = parseJsonAnswer<{ competitors?: string[] }>(ext.text);
-          competitors = (parsed.competitors ?? []).map((c) => c.trim()).filter(Boolean).slice(0, 4);
-        } catch {
-          competitors = [];
+        if (successfulTexts.length > 0) {
+          try {
+            const ext = await aiComplete({
+              system:
+                "Extract up to 5 specific brand, company, or website names recommended across the AI answers below (excluding the target brand). Return bare JSON: {\"competitors\":[\"...\"]}",
+              user: `Target brand to exclude: "${brand}" (${domain})\n\nAnswers:\n${successfulTexts.join("\n\n").slice(0, 2600)}`,
+              maxTokens: 200,
+              claudeModel: "claude-sonnet-5",
+            });
+            const parsed = parseJsonAnswer<{ competitors?: string[] }>(ext.text);
+            competitors = (parsed.competitors ?? []).map((c) => c.trim()).filter(Boolean).slice(0, 5);
+          } catch {
+            competitors = [];
+          }
         }
 
         await db
           .from("geo_prompts")
           .update({
-            engine: ans.provider === "qwen" ? "Qwen" : "Claude",
-            mentioned,
+            engine: engines.join(", "),
+            mentioned: anyMentioned,
             competitors,
-            answer_excerpt: ans.text.slice(0, 500),
+            answer_excerpt: primaryText,
+            engine_results: engineResults,
             checked_at: new Date().toISOString(),
           })
           .eq("id", row.id);
         checked++;
       }
 
-      return NextResponse.json({ ok: true, checked });
+      return NextResponse.json({ ok: true, checked, engines });
     }
 
     return NextResponse.json({ ok: false, error: "Invalid action" }, { status: 400 });
