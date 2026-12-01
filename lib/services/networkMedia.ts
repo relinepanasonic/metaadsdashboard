@@ -18,6 +18,11 @@ const NICHE_RSS_QUERIES: Record<string, string> = {
   "review-rekomendasi": "tips memilih layanan produk terbaik Indonesia",
   "perbandingan-produk": "perbandingan harga layanan digital Indonesia",
   "panduan-praktis": "panduan tips praktis keuangan rumah Indonesia",
+  "home-appliances": "AC inverter air purifier kulkas mesin cuci rumah Indonesia",
+  "lighting-interior": "lampu LED pencahayaan desain interior rumah tropis Indonesia",
+  "hemat-listrik-smarthome": "hemat listrik rumah smart home elektronik inverter Indonesia",
+  "review-elektronik": "rekomendasi elektronik rumah tangga gadget terbaik Indonesia",
+  "perawatan-elektronik": "cara merawat AC kulkas mesin cuci lampu LED rumah",
 };
 
 function decodeXmlEntities(s: string): string {
@@ -123,6 +128,20 @@ const COVER_POOLS: Record<string, string[]> = {
     "https://images.unsplash.com/photo-1519491050282-cf00c82424b4?auto=format&fit=crop&w=1200&q=80",
     "https://images.unsplash.com/photo-1507692049790-de58290a4334?auto=format&fit=crop&w=1200&q=80",
   ],
+  lighting: [
+    "https://images.unsplash.com/photo-1513506003901-1e6a229e2d15?auto=format&fit=crop&w=1200&q=80",
+    "https://images.unsplash.com/photo-1507473885765-e6ed057f782c?auto=format&fit=crop&w=1200&q=80",
+    "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80",
+    "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=1200&q=80",
+    "https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?auto=format&fit=crop&w=1200&q=80",
+  ],
+  electronics: [
+    "https://images.unsplash.com/photo-1558002038-1055907df827?auto=format&fit=crop&w=1200&q=80",
+    "https://images.unsplash.com/photo-1585771724684-38269d6639fd?auto=format&fit=crop&w=1200&q=80",
+    "https://images.unsplash.com/photo-1556911220-bff31c812dba?auto=format&fit=crop&w=1200&q=80",
+    "https://images.unsplash.com/photo-1593642632559-0c6d3fc62b89?auto=format&fit=crop&w=1200&q=80",
+    "https://images.unsplash.com/photo-1545259741-2ea3ebf61fa3?auto=format&fit=crop&w=1200&q=80",
+  ],
 };
 
 function hashString(str: string): number {
@@ -135,6 +154,8 @@ export function pickCoverImage(niche: string, titleOrSlug: string): { url: strin
   const text = `${niche} ${titleOrSlug}`.toLowerCase();
   let poolKey = "business";
   if (/misa|katolik|alkitab|iman|gereja|rohani|kristen/.test(text)) poolKey = "faith";
+  else if (/lampu|lighting|cahaya|interior|tropis|saklar/.test(text)) poolKey = "lighting";
+  else if (/elektronik|gadget|perabot|inverter|listrik|smart home|ac\b|kulkas|mesin cuci|air purifier/.test(text)) poolKey = "electronics";
   else if (/shopee|tokopedia|tiktok|marketplace|umkm|seller|toko online|commerce/.test(text)) poolKey = "ecommerce";
   else if (/digital|seo|iklan|ads|tech|branding|sosial media|kreator/.test(text)) poolKey = "digital";
   else if (/hunian|rumah|gaya hidup|lokal|kuliner|ac\b|udara/.test(text)) poolKey = "lifestyle";
