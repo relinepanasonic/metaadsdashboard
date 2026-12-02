@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CalendarClock, CheckCircle2, Clock, Copy, Film, HardDrive, ImageIcon, Loader2, Pencil, Plug, Plus, RotateCcw, Send, Trash2, XCircle } from "lucide-react";
+import { AlertTriangle, CalendarClock, CheckCircle2, Clock, Copy, Film, HardDrive, ImageIcon, Loader2, PauseCircle, Pencil, PlayCircle, Plug, Plus, RotateCcw, Send, Trash2, XCircle } from "lucide-react";
 import PostComposer, { type EditablePost, type SchedOptions } from "./PostComposer";
 import MakeSetup from "./MakeSetup";
 import StoragePanel from "./StoragePanel";
@@ -34,10 +34,11 @@ interface Post {
 }
 interface MakeInfo { configured: boolean; lastPoll: string | null }
 
-type Filter = "upcoming" | "published" | "attention" | "drafts" | "all";
+type Filter = "upcoming" | "hold" | "published" | "attention" | "drafts" | "all";
 
 const STATE_STYLE: Record<PostState, { label: string; cls: string }> = {
   draft: { label: "Draft", cls: "bg-slate-500/15 text-slate-300" },
+  hold: { label: "HOLD", cls: "bg-amber-500/20 text-amber-300 ring-1 ring-amber-400/40" },
   cancelled: { label: "Cancelled", cls: "bg-slate-500/15 text-slate-500" },
   scheduled: { label: "Scheduled", cls: "bg-cyan-500/15 text-cyan-300" },
   publishing: { label: "Publishing…", cls: "bg-amber-500/15 text-amber-300" },
@@ -139,9 +140,10 @@ export default function Scheduler() {
   );
 
   const counts = useMemo(() => {
-    const c = { upcoming: 0, published: 0, attention: 0, drafts: 0, all: withState.length };
+    const c = { upcoming: 0, hold: 0, published: 0, attention: 0, drafts: 0, all: withState.length };
     for (const { state } of withState) {
       if (state === "scheduled" || state === "publishing") c.upcoming++;
+      else if (state === "hold") c.hold++;
       else if (state === "published") c.published++;
       else if (state === "failed" || state === "partial") c.attention++;
       else if (state === "draft") c.drafts++;
@@ -153,10 +155,11 @@ export default function Scheduler() {
     const keep = withState.filter(({ state }) =>
       filter === "all" ? true
       : filter === "upcoming" ? state === "scheduled" || state === "publishing"
+      : filter === "hold" ? state === "hold"
       : filter === "published" ? state === "published"
       : filter === "attention" ? state === "failed" || state === "partial"
       : state === "draft");
-    keep.sort((a, b) => (filter === "upcoming" ? Date.parse(a.p.scheduledAt) - Date.parse(b.p.scheduledAt) : Date.parse(b.p.scheduledAt) - Date.parse(a.p.scheduledAt)));
+    keep.sort((a, b) => (filter === "upcoming" || filter === "hold" ? Date.parse(a.p.scheduledAt) - Date.parse(b.p.scheduledAt) : Date.parse(b.p.scheduledAt) - Date.parse(a.p.scheduledAt)));
     return keep;
   }, [withState, filter]);
 
@@ -184,6 +187,7 @@ export default function Scheduler() {
 
   const FILTERS: { id: Filter; label: string }[] = [
     { id: "upcoming", label: "Upcoming" },
+    { id: "hold", label: "On Hold" },
     { id: "published", label: "Published" },
     { id: "attention", label: "Needs attention" },
     { id: "drafts", label: "Drafts" },
@@ -255,7 +259,7 @@ export default function Scheduler() {
             style={filter === f.id ? { boxShadow: "inset 0 0 0 1px rgba(34,211,238,0.35)" } : undefined}
           >
             {f.label}
-            <span className={`rounded-full px-1.5 text-[10px] ${f.id === "attention" && counts.attention > 0 ? "bg-rose-500/20 text-rose-300" : "bg-white/[0.06] text-slate-500"}`}>{counts[f.id]}</span>
+            <span className={`rounded-full px-1.5 text-[10px] ${f.id === "attention" && counts.attention > 0 ? "bg-rose-500/20 text-rose-300" : f.id === "hold" && counts.hold > 0 ? "bg-amber-500/20 text-amber-300" : "bg-white/[0.06] text-slate-500"}`}>{counts[f.id]}</span>
           </button>
         ))}
       </div>
@@ -281,7 +285,7 @@ export default function Scheduler() {
                 const hasFailed = p.targets.some((t) => t.status === "failed");
                 const working = busy === p.id;
                 return (
-                  <div key={p.id} className="glass-panel flex flex-wrap items-start gap-4 p-3.5 sm:p-4">
+                  <div key={p.id} className="glass-panel flex flex-wrap items-start gap-4 p-3.5 sm:p-4" style={state === "hold" ? { boxShadow: "inset 0 0 0 1px rgba(251,191,36,0.35)" } : undefined}>
                     <div className="relative h-[84px] w-[60px] shrink-0 overflow-hidden rounded-lg bg-white/[0.04]" style={{ boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.08)" }}>
                       {first?.removed ? (
                         // The file was archived to Google Drive and deleted from the app's storage.
@@ -330,8 +334,10 @@ export default function Scheduler() {
                       {working ? <Loader2 size={16} className="animate-spin text-cyan-400" /> : (
                         <>
                           {hasFailed && <button onClick={() => act(p.id, { action: "retry" })} className="flex items-center gap-1.5 rounded-lg bg-rose-500/15 px-3 py-1.5 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/25"><RotateCcw size={12} />Retry</button>}
+                          {state === "hold" && <button onClick={() => act(p.id, { action: "resume" }, "Resume this held post? If its scheduled time has already passed, edit the time first or it will post on the next check.")} className="flex items-center gap-1.5 rounded-lg bg-emerald-500/15 px-3 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/25"><PlayCircle size={12} />Resume</button>}
                           {(state === "scheduled" || state === "draft") && <button onClick={() => act(p.id, { action: "publish_now" }, "Post this on the next Make check, ignoring the scheduled time?")} className="flex items-center gap-1.5 rounded-lg bg-cyan-500/15 px-3 py-1.5 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/25"><Send size={12} />Post now</button>}
                           {!locked && state !== "cancelled" && <button onClick={() => edit(p)} className="rounded-lg p-2 text-slate-400 hover:bg-white/[0.06] hover:text-slate-100" title="Edit"><Pencil size={14} /></button>}
+                          {state === "scheduled" && <button onClick={() => act(p.id, { action: "hold" })} className="flex items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/25"><PauseCircle size={12} />Hold</button>}
                           {state === "scheduled" && <button onClick={() => act(p.id, { action: "cancel" }, "Cancel this scheduled post? It will not be published.")} className="rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 hover:bg-white/[0.06] hover:text-amber-300">Cancel</button>}
                           {state === "cancelled" && <button onClick={() => act(p.id, { action: "schedule" })} className="rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-slate-400 hover:bg-white/[0.06] hover:text-cyan-300">Reschedule</button>}
                           <button onClick={() => duplicate(p)} className="rounded-lg p-2 text-slate-400 hover:bg-white/[0.06] hover:text-cyan-300" title="Duplicate — post this to other accounts"><Copy size={14} /></button>

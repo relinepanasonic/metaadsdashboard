@@ -10,7 +10,7 @@ async function staff() {
 }
 
 interface Body {
-  action?: "cancel" | "publish_now" | "retry" | "schedule";
+  action?: "cancel" | "hold" | "resume" | "publish_now" | "retry" | "schedule";
   targetId?: string;
   // full edit
   clientId?: string | null;
@@ -35,6 +35,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (b.action === "cancel") {
     await db.from("scheduled_posts").update({ status: "cancelled", updated_at: nowIso }).eq("id", id);
     await db.from("scheduled_post_targets").update({ status: "cancelled" }).eq("post_id", id).eq("status", "pending");
+    return NextResponse.json({ ok: true });
+  }
+
+  if (b.action === "hold") {
+    const { error } = await db.from("scheduled_posts").update({ status: "hold", updated_at: nowIso }).eq("id", id);
+    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ ok: true });
+  }
+
+  if (b.action === "resume") {
+    const { error } = await db.from("scheduled_posts").update({ status: "scheduled", updated_at: nowIso }).eq("id", id);
+    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
     return NextResponse.json({ ok: true });
   }
 

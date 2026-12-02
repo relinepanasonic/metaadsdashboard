@@ -142,10 +142,11 @@ export function validatePost(input: { contentType: ContentType; media: MediaItem
 }
 
 // What the post looks like overall, worked out from its targets.
-export type PostState = "draft" | "cancelled" | "scheduled" | "publishing" | "published" | "partial" | "failed";
+export type PostState = "draft" | "hold" | "cancelled" | "scheduled" | "publishing" | "published" | "partial" | "failed";
 
 export function postState(status: string, targets: { status: TargetStatus }[]): PostState {
   if (status === "draft") return "draft";
+  if (status === "hold") return "hold";
   if (status === "cancelled") return "cancelled";
   const live = targets.filter((t) => t.status !== "cancelled");
   if (live.length === 0) return "cancelled";
