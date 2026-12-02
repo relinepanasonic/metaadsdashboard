@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CalendarClock, CheckCircle2, Clock, Copy, Film, HardDrive, ImageIcon, Loader2, PauseCircle, Pencil, PlayCircle, Plug, Plus, RotateCcw, Send, Trash2, XCircle } from "lucide-react";
+import { AlertTriangle, CalendarClock, CheckCircle2, Clock, Copy, Film, FolderDown, HardDrive, ImageIcon, Loader2, PauseCircle, Pencil, PlayCircle, Plug, Plus, RotateCcw, Send, Trash2, XCircle } from "lucide-react";
 import PostComposer, { type EditablePost, type SchedOptions } from "./PostComposer";
+import DriveFolderImport from "./DriveFolderImport";
 import MakeSetup from "./MakeSetup";
 import StoragePanel from "./StoragePanel";
 import { useWorkspace } from "@/components/WorkspaceProvider";
@@ -78,6 +79,7 @@ export default function Scheduler() {
   const [needsMigration, setNeedsMigration] = useState(false);
   const [filter, setFilter] = useState<Filter>("upcoming");
   const [composer, setComposer] = useState<{ post: EditablePost | null; duplicate?: boolean } | null>(null);
+  const [showDriveImport, setShowDriveImport] = useState(false);
   const [showSetup, setShowSetup] = useState(false);
   const [busy, setBusy] = useState("");
 
@@ -207,14 +209,23 @@ export default function Scheduler() {
           {makeOk ? `Make connected · checked ${ago(make.lastPoll!)}` : make.lastPoll ? `Make last checked ${ago(make.lastPoll)}` : "Make.com not connected yet"}
         </button>
         <span className="text-[11px] text-slate-500">Times are Jakarta (WIB)</span>
-        <button
-          onClick={() => setComposer({ post: null })}
-          disabled={needsMigration}
-          className="ml-auto flex items-center gap-2 rounded-lg bg-cyan-500/20 px-4 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500/30 disabled:opacity-40"
-          style={{ boxShadow: "inset 0 0 0 1px rgba(34,211,238,0.4)" }}
-        >
-          <Plus size={14} /> New post
-        </button>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setShowDriveImport(true)}
+            disabled={needsMigration}
+            className="flex items-center gap-2 rounded-lg border border-white/[0.1] bg-white/[0.04] px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-white/[0.1] disabled:opacity-40"
+          >
+            <FolderDown size={14} className="text-cyan-400" /> Import Drive Folder
+          </button>
+          <button
+            onClick={() => setComposer({ post: null })}
+            disabled={needsMigration}
+            className="flex items-center gap-2 rounded-lg bg-cyan-500/20 px-4 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500/30 disabled:opacity-40"
+            style={{ boxShadow: "inset 0 0 0 1px rgba(34,211,238,0.4)" }}
+          >
+            <Plus size={14} /> New post
+          </button>
+        </div>
       </div>
 
       <StoragePanel />
@@ -351,6 +362,14 @@ export default function Scheduler() {
             </div>
           </div>
         ))
+      )}
+
+      {showDriveImport && (
+        <DriveFolderImport
+          options={options}
+          onClose={() => setShowDriveImport(false)}
+          onDone={() => { loadPosts(); }}
+        />
       )}
 
       {composer && (

@@ -165,3 +165,73 @@ export async function checkRootFolder(): Promise<{ ok: boolean; name?: string; c
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
+
+
+export interface DriveMediaItem {
+  id: string;
+  name: string;
+  mimeType: string;
+  kind: "video" | "image";
+  size: number;
+  thumbnailLink: string | null;
+  webViewLink: string | null;
+}
+
+// Accepts a full Google Drive folder URL or a bare folder ID.
+export function extractDriveFolderId(raw: string): string | null {
+  const s = (raw ?? "").trim();
+  if (!s) return null;
+  const fromUrl = s.match(/\/folders\/([a-zA-Z0-9_-]{10,})/) || s.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
+  if (fromUrl) return fromUrl[1];
+  if (/^[a-zA-Z0-9_-]{10,}$/.test(s)) return s;
+  return null;
+}
+
+export async function listDriveMediaInFolder(folderId: string): Promise<{ folderName: string; files: DriveMediaItem[] }> {
+  const folder = await api<{ name: string; mimeType: string; trashed?: boolean }>(
+    `${API}/files/${encodeURIComponent(folderId)}?fields=name,mimeType,trashed&supportsAllDrives=true`
+  );
+  if (folder.trashed) throw new Error("That Google Drive folder is in the trash.");
+  if (folder.mimeType !== "application/vnd.google-apps.folder") {
+    throw new Error("That link is a single file, not a folder. Paste a Google Drive folder link.");
+  }
+
+  const q = `'${folderId}' in parents and trashed = false and (mimeType contains 'video/' or mimeType contains 'image/')`;
+  const params = new URLSearchParams({
+    q,
+    fields: "files(id,name,mimeType,size,thumbnailLink,webViewLink)",
+    orderBy: "name",
+    pageSize: "100",
+    includeItemsFromAllDrives: "true",
+    supportsAllDrives: "true",
+  });
+  const res = await api<{
+    files?: { id: string; name: string; mimeType: string; size?: string; thumbnailLink?: string; webViewLink?: string }[];
+  }>(`${API}/files?${params.toString()}`);
+
+  const files: DriveMediaItem[] = (res.files ?? []).map((f) => ({
+    id: f.id,
+    name: f.name,
+    mimeType: f.mimeType,
+    kind: f.mimeType.startsWith("video/") ? "video" : "image",
+    size: Number(f.size ?? 0),
+    thumbnailLink: f.thumbnailLink ?? null,
+    webViewLink: f.webViewLink ?? null,
+  }));
+
+  return { folderName: folder.name, files };
+}
+
+export async function downloadDriveFile(fileId: string): Promise<{ data: Uint8Array; mimeType: string }> {
+  const res = await fetch(`${API}/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`, {
+    headers: { Authorization: `Bearer ${await accessToken()}` },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const text = (await res.text().catch(() => "")).slice(0, 200);
+    throw new Error(`Drive download failed (${res.status}): ${text}`);
+  }
+  const buf = new Uint8Array(await res.arrayBuffer());
+  const mimeType = res.headers.get("content-type") || "application/octet-stream";
+  return { data: buf, mimeType };
+}
