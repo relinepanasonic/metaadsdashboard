@@ -183,12 +183,13 @@ tag1, tag2, tag3, tag4`;
   }
 }
 
-export async function runNetworkWarmupCron(opts?: { budgetMs?: number; force?: boolean }): Promise<WarmupRunResult[]> {
+export async function runNetworkWarmupCron(opts?: { budgetMs?: number; force?: boolean; concurrency?: number }): Promise<WarmupRunResult[]> {
   const db = adminDb();
   if (!db) return [];
 
   const startedAt = Date.now();
-  const budgetMs = opts?.budgetMs ?? 120_000;
+  const budgetMs = opts?.budgetMs ?? 150_000;
+  const concurrency = Math.max(1, Math.min(8, opts?.concurrency ?? 5));
 
   const { data: sites, error } = await db
     .from("network_sites")
@@ -201,12 +202,9 @@ export async function runNetworkWarmupCron(opts?: { budgetMs?: number; force?: b
 
   const results: WarmupRunResult[] = [];
   const twentyHoursMs = 20 * 3600_000;
+  const due: { id: string; domain: string }[] = [];
 
   for (const s of sites) {
-    if (Date.now() - startedAt > budgetMs) {
-      results.push({ domain: s.domain, ok: true, skipped: "time budget reached (will run next cycle)" });
-      continue;
-    }
     if (!opts?.force && s.last_autopublished_at) {
       const elapsed = Date.now() - new Date(s.last_autopublished_at).getTime();
       if (elapsed < twentyHoursMs) {
@@ -214,8 +212,20 @@ export async function runNetworkWarmupCron(opts?: { budgetMs?: number; force?: b
         continue;
       }
     }
-    const r = await publishWarmupArticle(s.id);
-    results.push(r);
+    due.push({ id: s.id, domain: s.domain });
+  }
+
+  // Run due sites in parallel batches (5 at a time) so all 15 sites complete in ~60-75s.
+  for (let i = 0; i < due.length; i += concurrency) {
+    if (Date.now() - startedAt > budgetMs) {
+      for (const rem of due.slice(i)) {
+        results.push({ domain: rem.domain, ok: true, skipped: "time budget reached (will run next cycle)" });
+      }
+      break;
+    }
+    const batch = due.slice(i, i + concurrency);
+    const batchResults = await Promise.all(batch.map((s) => publishWarmupArticle(s.id)));
+    results.push(...batchResults);
   }
 
   return results;

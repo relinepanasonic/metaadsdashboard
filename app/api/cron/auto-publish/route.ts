@@ -72,10 +72,10 @@ export async function GET(req: NextRequest) {
   // Keep Supabase Storage small: copy finished posts' files to Google Drive, delete them, clear abandoned uploads.
   const storage = await runMaintenance(Math.min(120_000, Math.max(20_000, 285_000 - (Date.now() - startedAt) - 120_000))).catch((e) => `Storage maintenance failed: ${e instanceof Error ? e.message : String(e)}`);
 
-  // Daily Auto-Warmup for Backlink Network sites with autopilot_enabled = true.
+  // Daily Auto-Warmup for Backlink Network sites (runs 5 in parallel so all 15 finish well within budget).
   const leftForNetwork = 285_000 - (Date.now() - startedAt);
-  const networkWarmup = leftForNetwork > 45_000
-    ? await runNetworkWarmupCron({ budgetMs: Math.min(110_000, leftForNetwork - 35_000) }).catch((e) => [{ domain: "network", ok: false, error: String(e) }])
+  const networkWarmup = leftForNetwork > 35_000
+    ? await runNetworkWarmupCron({ budgetMs: Math.min(150_000, leftForNetwork - 25_000), concurrency: 5 }).catch((e) => [{ domain: "network", ok: false, error: String(e) }])
     : [];
 
   // The Viral Radar agent (accounts with the weekly agent switched on, once a week each) uses whatever time is left.

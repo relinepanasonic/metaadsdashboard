@@ -725,6 +725,11 @@ export default function MediaNetwork() {
                         {warmingId === s.id ? "Writing…" : "Run 1"}
                       </button>
                     </div>
+                    {s.last_autopublish_error && (
+                      <div className="mt-1.5 rounded bg-rose-500/10 px-2 py-1 text-[10px] text-rose-300 line-clamp-2" title={s.last_autopublish_error}>
+                        Last error: {s.last_autopublish_error}
+                      </div>
+                    )}
 
                     <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/[0.06] pt-3">
                       <button
