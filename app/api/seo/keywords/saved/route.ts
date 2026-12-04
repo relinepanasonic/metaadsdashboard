@@ -16,17 +16,22 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
   }
 
-  const { data, error } = await db
-    .from("saved_keywords")
-    // Unpublished draft text is staff-only; a client never receives it.
-    .select(isClient
-      ? "id,keyword,volume,difficulty,cpc_usd,position,source,context,status,published_url,published_at,created_at"
-      : "id,keyword,volume,difficulty,cpc_usd,position,source,context,status,draft_title,draft_slug,draft_meta,draft_excerpt,draft_html,draft_tag,published_url,published_at,created_at")
-    .eq("site_id", siteId)
-    .order("created_at", { ascending: false });
+  // Unpublished draft text is staff-only; a client never receives it.
+  const base = isClient
+    ? "id,keyword,volume,difficulty,cpc_usd,position,source,context,status,published_url,published_at,created_at"
+    : "id,keyword,volume,difficulty,cpc_usd,position,source,context,status,draft_title,draft_slug,draft_meta,draft_excerpt,draft_html,draft_tag,published_url,published_at,created_at";
+  const load = (withFocus: boolean) =>
+    db!.from("saved_keywords").select(withFocus ? `${base},focus,target_url,focused_at` : base).eq("site_id", siteId).order("created_at", { ascending: false });
 
+  let { data, error } = await load(true);
+  let needsMigration = false;
+  // Focus columns come from migration 0041; until it runs, the list still loads.
+  if (error && /focus|target_url|focused_at/i.test(error.message)) {
+    needsMigration = true;
+    ({ data, error } = await load(false));
+  }
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-  return NextResponse.json({ ok: true, keywords: data ?? [] });
+  return NextResponse.json({ ok: true, keywords: data ?? [], needsMigration });
 }
 
 // Save (bookmark) one keyword for later use, scoped to a site. Silently

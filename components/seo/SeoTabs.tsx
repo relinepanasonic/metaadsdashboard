@@ -2,17 +2,18 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, SearchCode, Factory, Sparkles, Wrench, Bookmark, Globe2, Network } from "lucide-react";
+import { LayoutDashboard, SearchCode, Factory, Sparkles, Wrench, Bookmark, Globe2, Network, LineChart } from "lucide-react";
 import CustomSelect from "@/components/CustomSelect";
 import { useSeoSite } from "./SeoSiteProvider";
 
 // Tabs a client can open. Research, Backlink Network, GEO and Technical are staff-only.
-const CLIENT_TABS = new Set(["/seo", "/seo/keywords", "/seo/blog"]);
+const CLIENT_TABS = new Set(["/seo", "/seo/keywords", "/seo/rankings", "/seo/blog"]);
 
 const CORE_TABS = [
   { href: "/seo", label: "Overview", icon: LayoutDashboard },
   { href: "/seo/research", label: "Research", icon: SearchCode },
   { href: "/seo/keywords", label: "Keywords", icon: Bookmark },
+  { href: "/seo/rankings", label: "Rank Tracker", icon: LineChart },
   { href: "/seo/blog", label: "Blog Engine", icon: Factory },
   { href: "/seo/network", label: "Backlink Network", icon: Network },
 ];

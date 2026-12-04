@@ -252,3 +252,31 @@ export async function fetchByDimension(
     .map((r) => ({ key: r.keys[0], clicks: r.clicks, impressions: r.impressions, ctr: r.ctr, position: r.position }))
     .sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions);
 }
+
+// One keyword's own numbers: filters the report to that exact search query
+// (and, for a sub-site, to its page path).
+function keywordFilter(keyword: string, pagePathPrefix?: string) {
+  const filters: { dimension: string; operator: string; expression: string }[] = [
+    { dimension: "query", operator: "equals", expression: keyword.toLowerCase().trim() },
+  ];
+  if (pagePathPrefix) filters.push({ dimension: "page", operator: "contains", expression: pagePathPrefix });
+  return { dimensionFilterGroups: [{ filters }] };
+}
+
+// Daily position / clicks / impressions for one exact search query.
+export async function fetchKeywordDaily(siteUrl: string, startDate: string, endDate: string, keyword: string, pagePathPrefix?: string): Promise<SearchAnalyticsRow[]> {
+  const json = await gscFetch<{ rows?: Array<{ keys: string[]; clicks: number; impressions: number; ctr: number; position: number }> }>(
+    `/sites/${encodeURIComponent(siteUrl)}/searchAnalytics/query`,
+    { method: "POST", body: JSON.stringify({ startDate, endDate, dimensions: ["date"], rowLimit: 500, ...keywordFilter(keyword, pagePathPrefix) }) }
+  );
+  return (json.rows ?? []).map((r) => ({ date: r.keys[0], clicks: r.clicks, impressions: r.impressions, ctr: r.ctr, position: r.position })).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// Which pages Google shows for one exact search query.
+export async function fetchKeywordPages(siteUrl: string, startDate: string, endDate: string, keyword: string, pagePathPrefix?: string, rowLimit = 5): Promise<DimensionRow[]> {
+  const json = await gscFetch<{ rows?: Array<{ keys: string[]; clicks: number; impressions: number; ctr: number; position: number }> }>(
+    `/sites/${encodeURIComponent(siteUrl)}/searchAnalytics/query`,
+    { method: "POST", body: JSON.stringify({ startDate, endDate, dimensions: ["page"], rowLimit, ...keywordFilter(keyword, pagePathPrefix) }) }
+  );
+  return (json.rows ?? []).map((r) => ({ key: r.keys[0], clicks: r.clicks, impressions: r.impressions, ctr: r.ctr, position: r.position })).sort((a, b) => b.impressions - a.impressions);
+}
