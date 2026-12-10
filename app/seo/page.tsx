@@ -191,9 +191,9 @@ export default function SeoDashboardPage() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Panel
           title={isLive ? "Month-over-Month Performance" : "Organic vs. Paid Meta Traffic"}
-          subtitle={isLive ? `Clicks & average position by month — ${data?.site.label ?? ""}` : "Daily sessions, last 30 days (demo)"}
+          subtitle={isLive ? `Clicks, impressions & average position by month — ${data?.site.label ?? ""}` : "Daily sessions, last 30 days (demo)"}
           className="lg:col-span-2"
-          bodyClassName="h-[300px]"
+          bodyClassName="h-[350px]"
           right={
             <div className="text-right">
               <div className="neon-text-cyan text-lg font-black">
@@ -216,7 +216,7 @@ export default function SeoDashboardPage() {
           )}
         </Panel>
 
-        <Panel title="Indexing Health" subtitle={isLive ? "From your sitemaps" : "Pages indexed vs. errors (demo)"} bodyClassName="h-[300px]">
+        <Panel title="Indexing Health" subtitle={isLive ? "From your sitemaps" : "Pages indexed vs. errors (demo)"} bodyClassName="h-[350px]">
           <IndexingHealth
             indexed={isLive ? (data?.coverage.indexed ?? 0) : indexing.indexed}
             discoveredNotIndexed={isLive ? (data?.coverage.notIndexed ?? 0) : indexing.discoveredNotIndexed}

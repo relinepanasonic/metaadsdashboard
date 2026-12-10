@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 
-export type Role = "founder" | "superadmin" | "advertiser" | "client";
+import type { Role } from "./roles";
+export type { Role };
 
 export interface AppUser {
   id: string;

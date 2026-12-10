@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/supabase/db";
-import { getCurrentUser, hasFullAccess } from "@/lib/auth/currentUser";
+import { getCurrentUser } from "@/lib/auth/currentUser";
+import { canManageRole, isRole, ROLE_LABEL } from "@/lib/auth/roles";
 
 // Removes a user's app access (deletes their app_users row). A Founder
 // account can never be deleted through this endpoint — by anyone, including
@@ -21,12 +22,9 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   if (target.role === "founder") {
     return NextResponse.json({ ok: false, error: "The Founder account cannot be deleted." }, { status: 403 });
   }
-  // Advertisers may only manage Client accounts (matches the GET /api/users scope).
-  if (me.role === "advertiser" && target.role !== "client") {
-    return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
-  }
-  if (!hasFullAccess(me.role) && me.role !== "advertiser") {
-    return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
+  // You can only remove users on a level below your own (Founder > SuperAdmin > Admin > Client).
+  if (!isRole(target.role) || !canManageRole(me.role, target.role)) {
+    return NextResponse.json({ ok: false, error: `A ${ROLE_LABEL[me.role]} cannot remove a ${isRole(target.role) ? ROLE_LABEL[target.role] : "user"}.` }, { status: 403 });
   }
 
   const { error } = await db.from("app_users").delete().eq("id", id);

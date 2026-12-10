@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import CustomSelect from "./CustomSelect";
 import type { MetaAccount } from "@/lib/services/types";
+import { ROLE_LABEL, ROLE_SUMMARY, canManageRole, invitableRoles, isRole, type Role } from "@/lib/auth/roles";
 
 interface ClientDetail {
   name: string;
@@ -18,7 +19,7 @@ interface AppUserRow {
   id: string;
   username: string;
   email: string;
-  role: "founder" | "superadmin" | "advertiser" | "client";
+  role: Role;
   client_name: string | null;
   adAccountIds: string[];
   created_at: string;
@@ -227,7 +228,8 @@ export default function UsersManager({ myRole, myId }: { myRole: string; myId: s
     [clients]
   );
 
-  const canInviteAdvertiser = myRole === "founder" || myRole === "superadmin";
+  const myLevel: Role = isRole(myRole) ? myRole : "client";
+  const inviteOptions = invitableRoles(myLevel);
 
   return (
     <div className="flex flex-col gap-5">
@@ -236,6 +238,27 @@ export default function UsersManager({ myRole, myId }: { myRole: string; myId: s
           {toast}
         </div>
       )}
+
+      {/* The four access levels */}
+      <div className="glass-panel p-5">
+        <h3 className="mb-3 text-sm font-semibold text-slate-200">Access levels</h3>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {[...ROLE_SUMMARY].reverse().map((r) => {
+            const badge = ROLE_BADGE[r.role];
+            const Icon = badge.icon;
+            return (
+              <div key={r.role} className={`rounded-xl border border-white/[0.06] p-3.5 ${r.role === myLevel ? "bg-white/[0.04]" : ""}`}>
+                <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}>
+                  <Icon size={11} /> {r.title}
+                </span>
+                {r.role === myLevel && <span className="ml-2 text-[10px] font-semibold text-cyan-300">You</span>}
+                <p className="mt-2 text-[11px] leading-relaxed text-slate-400">{r.text}</p>
+              </div>
+            );
+          })}
+        </div>
+        <p className="mt-3 text-[10px] text-slate-500">You can invite, remove and reset users on levels below your own.</p>
+      </div>
 
       {/* New client */}
       <div className="glass-panel p-5">
@@ -341,9 +364,7 @@ export default function UsersManager({ myRole, myId }: { myRole: string; myId: s
               value={newRole}
               onChange={(v) => setNewRole(v as "superadmin" | "advertiser" | "client")}
               options={[
-                { value: "client", label: "Client" },
-                ...(canInviteAdvertiser ? [{ value: "advertiser", label: "Advertiser" }] : []),
-                ...(canInviteAdvertiser ? [{ value: "superadmin", label: "Superadmin" }] : []),
+                ...(["client", "advertiser", "superadmin"] as Role[]).filter((r) => inviteOptions.includes(r)).map((r) => ({ value: r, label: ROLE_LABEL[r] })),
               ]}
             />
           </div>
@@ -420,7 +441,7 @@ export default function UsersManager({ myRole, myId }: { myRole: string; myId: s
                 <div key={inv.token} className="flex items-center gap-3 rounded-lg border border-white/[0.06] px-3 py-2.5">
                   <span className={`flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}>
                     <Icon size={11} />
-                    {inv.role === "client" ? inv.client_name : inv.role === "advertiser" ? "Advertiser" : "Superadmin"}
+                    {inv.role === "client" ? inv.client_name : ROLE_LABEL[inv.role]}
                   </span>
                   <span className="text-xs text-slate-500">
                     {inv.status === "pending" && !expired && "Pending"}
@@ -481,7 +502,7 @@ export default function UsersManager({ myRole, myId }: { myRole: string; myId: s
                       <td className="px-3 py-2.5">
                         <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}>
                           <Icon size={11} />
-                          {u.role}
+                          {ROLE_LABEL[u.role]}
                         </span>
                       </td>
                       <td className="px-3 py-2.5 font-medium text-slate-100">{u.username}</td>
@@ -495,13 +516,15 @@ export default function UsersManager({ myRole, myId }: { myRole: string; myId: s
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="flex items-center justify-end gap-1.5">
+                          {(u.id === myId || canManageRole(myLevel, u.role)) && (
                           <button
                             onClick={() => sendReset(u.email)}
                             className="flex items-center gap-1 rounded-md bg-white/[0.05] px-2 py-1 text-[11px] text-slate-300 hover:bg-white/[0.1]"
                           >
                             <KeyRound size={11} /> Reset
                           </button>
-                          {u.role !== "founder" && u.id !== myId && (
+                          )}
+                          {u.id !== myId && canManageRole(myLevel, u.role) && (
                             <button
                               onClick={() => deleteUser(u.id, u.username)}
                               disabled={deletingUser === u.id}

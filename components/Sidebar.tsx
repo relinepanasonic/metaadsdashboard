@@ -20,6 +20,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import CustomSelect from "./CustomSelect";
 import { useWorkspace } from "./WorkspaceProvider";
+import { ROLE_LABEL } from "@/lib/auth/roles";
 
 interface NavItem {
   label: string;
@@ -33,13 +34,6 @@ interface Me {
   username: string;
   role: "founder" | "superadmin" | "advertiser" | "client";
 }
-
-const ROLE_LABEL: Record<string, string> = {
-  founder: "Founder",
-  superadmin: "Superadmin",
-  advertiser: "Advertiser",
-  client: "Client",
-};
 
 function navFor(role: Me["role"]): { main: NavItem[]; bottom: NavItem[] } {
   if (role === "client") {

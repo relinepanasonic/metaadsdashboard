@@ -100,7 +100,7 @@ export default function InviteAcceptPage() {
   }
 
   const roleLabel =
-    invite.role === "superadmin" ? "Superadmin" : invite.role === "advertiser" ? "Advertiser" : `Client — ${invite.client_name}`;
+    invite.role === "superadmin" ? "SuperAdmin" : invite.role === "advertiser" ? "Admin" : `Client — ${invite.client_name}`;
 
   return (
     <AuthCard title="You're invited" subtitle={`Set up your ${roleLabel} account`}>

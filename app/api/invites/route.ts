@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/supabase/db";
-import { getCurrentUser, hasFullAccess } from "@/lib/auth/currentUser";
+import { getCurrentUser } from "@/lib/auth/currentUser";
+import { canManageRole, invitableRoles, isRole, ROLE_LABEL } from "@/lib/auth/roles";
 
 // List invites the current user is allowed to see.
 export async function GET() {
@@ -8,9 +9,11 @@ export async function GET() {
   if (!me || me.role === "client") return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
   if (!db) return NextResponse.json({ ok: true, invites: [] });
 
+  // You only see invites for levels below your own.
   const { data, error } = await db
     .from("invites")
     .select("token,role,client_name,ad_account_ids,label,status,created_at,expires_at")
+    .in("role", invitableRoles(me.role))
     .order("created_at", { ascending: false });
 
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
@@ -30,14 +33,14 @@ export async function POST(req: NextRequest) {
   if (role === "founder") {
     return NextResponse.json({ ok: false, error: "Founder cannot be invited — it's assigned directly." }, { status: 403 });
   }
-  if ((role === "advertiser" || role === "superadmin") && !hasFullAccess(me.role)) {
-    return NextResponse.json({ ok: false, error: "Only Superadmin can invite Advertisers or Superadmins." }, { status: 403 });
+  if (!isRole(role) || !canManageRole(me.role, role)) {
+    return NextResponse.json({ ok: false, error: `A ${ROLE_LABEL[me.role]} cannot invite that level. You can invite levels below your own.` }, { status: 403 });
   }
   if (role === "client" && !clientName) {
     return NextResponse.json({ ok: false, error: "clientName is required for client invites." }, { status: 400 });
   }
   if (role === "advertiser" && (!adAccountIds || adAccountIds.length === 0)) {
-    return NextResponse.json({ ok: false, error: "adAccountIds is required for advertiser invites." }, { status: 400 });
+    return NextResponse.json({ ok: false, error: "Pick at least one ad account for an Admin invite." }, { status: 400 });
   }
 
   const { data, error } = await db

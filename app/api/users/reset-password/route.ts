@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/supabase/db";
 import { getCurrentUser } from "@/lib/auth/currentUser";
+import { canManageRole, isRole, ROLE_LABEL } from "@/lib/auth/roles";
 
 // Superadmin (or Advertiser, for their client users) triggers a password
 // reset email for an existing user — the "recreate link" action. A Founder's
@@ -16,6 +17,10 @@ export async function POST(req: NextRequest) {
   const { data: target } = await db.from("app_users").select("role").eq("email", email).single();
   if (target?.role === "founder" && me.email !== email) {
     return NextResponse.json({ ok: false, error: "Only the Founder can reset their own password." }, { status: 403 });
+  }
+  // Anyone may reset their own link; for others, only users on a level below yours.
+  if (me.email !== email && (!target || !isRole(target.role) || !canManageRole(me.role, target.role))) {
+    return NextResponse.json({ ok: false, error: `A ${ROLE_LABEL[me.role]} cannot reset this user's password.` }, { status: 403 });
   }
 
   const origin = req.nextUrl.origin;
