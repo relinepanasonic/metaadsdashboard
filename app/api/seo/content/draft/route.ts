@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/supabase/db";
 import { getCurrentUser } from "@/lib/auth/currentUser";
 import { draftPost } from "@/lib/services/contentWriter";
+import { getHostedBlog } from "@/lib/services/clientBlog";
 import { isValidModelId, DEFAULT_MODEL } from "@/lib/seo/constants";
 
 export const maxDuration = 300;
@@ -18,7 +19,7 @@ export async function POST(req: NextRequest) {
 
   const { data: row, error: readErr } = await db
     .from("saved_keywords")
-    .select("id,keyword,status")
+    .select("id,keyword,status,site_id")
     .eq("id", id)
     .single();
   if (readErr || !row) return NextResponse.json({ ok: false, error: "Keyword not found" }, { status: 404 });
@@ -27,7 +28,9 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const draft = await draftPost(row.keyword, modelId);
+    // If this website has a hosted client blog, write in that client's voice.
+    const blog = row.site_id ? await getHostedBlog(row.site_id as string) : null;
+    const draft = await draftPost(row.keyword, modelId, { blog });
 
     const { error: writeErr } = await db
       .from("saved_keywords")

@@ -1,6 +1,7 @@
 import { db } from "@/lib/supabase/db";
 import { FIRSTHAND_MARKER } from "@/lib/seo/constants";
 import { logBlogEvent } from "./blogLog";
+import { getHostedBlog, publishHostedArticle } from "./clientBlog";
 
 export class PublishError extends Error {}
 
@@ -69,6 +70,14 @@ async function doPublish(id: string, ctx: LogContext): Promise<{ url: string }> 
     .single();
   if (siteErr || !site) throw new PublishError("Site not found");
   ctx.site_label = site.label;
+
+  // A client blog hosted by us: no FTP hop, the article goes straight into that client's blog.
+  const hosted = await getHostedBlog(row.site_id);
+  if (hosted) {
+    const out = await publishHostedArticle(hosted, { title: row.draft_title, slug: row.draft_slug, meta: row.draft_meta ?? "", excerpt: row.draft_excerpt ?? "", html: row.draft_html, category: row.draft_tag ?? "" });
+    await db.from("saved_keywords").update({ status: "published", published_url: out.url, published_at: new Date().toISOString() }).eq("id", id);
+    return { url: out.url };
+  }
 
   const endpoint = site.publish_url || process.env.BLOG_PUBLISH_URL;
   const secret = site.publish_secret || process.env.BLOG_PUBLISH_SECRET;

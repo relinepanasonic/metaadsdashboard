@@ -46,7 +46,7 @@ export async function GET() {
     return NextResponse.json({ ok: false, error: sitesRes.error.message }, { status: 500 });
   }
 
-  const sites = sitesRes.data ?? [];
+  const sites = (sitesRes.data ?? []).filter((s) => (s as { kind?: string }).kind !== "client");
   const articles = articlesRes.data ?? [];
   const backlinks = backlinksRes.data ?? [];
 

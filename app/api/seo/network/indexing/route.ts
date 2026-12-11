@@ -29,7 +29,7 @@ export async function GET() {
   if (!db) return NextResponse.json({ ok: false, error: "SUPABASE_SERVICE_ROLE_KEY is not configured" }, { status: 500 });
 
   const [sites, arts, links, gsc, status] = await Promise.all([
-    db.from("network_sites").select("id,domain,brand_name,is_active").order("domain", { ascending: true }),
+    db.from("network_sites").select("*").order("domain", { ascending: true }),
     db.from("network_articles").select("id,site_id,slug,title,published_at").eq("status", "published").order("published_at", { ascending: false }).limit(3000),
     db.from("network_backlinks").select("article_id"),
     db.from("network_gsc_sites").select("*"),
@@ -44,7 +44,7 @@ export async function GET() {
   const gscBySite = new Map((gsc.data ?? []).map((g) => [g.site_id as string, g]));
   const statusByKey = new Map((status.data ?? []).map((s) => [`${s.site_id}|${s.url}`, s]));
 
-  const out = (sites.data ?? []).map((s) => {
+  const out = (sites.data ?? []).filter((s) => (s as { kind?: string }).kind !== "client").map((s) => {
     const pages = [
       { url: homeUrl(s.domain), kind: "home" as const, title: "Homepage", clientLink: false },
       ...(arts.data ?? []).filter((a) => a.site_id === s.id).map((a) => ({ url: articleUrl(s.domain, a.slug), kind: "article" as const, title: a.title as string, clientLink: linkedArticle.has(a.id as string) })),

@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bot, Factory, Link2, Upload } from "lucide-react";
+import { Bot, Factory, Globe2, Link2, Upload } from "lucide-react";
 import { useSeoSite } from "./SeoSiteProvider";
 
 // Clear numbered steps for the Blog Engine workflow. Clients only see Articles.
 const SUB_TABS = [
   { href: "/seo/blog/connection", label: "1. Connect Website", icon: Link2, staffOnly: true },
+  { href: "/seo/blog/hosted", label: "1b. Hosted Blog", icon: Globe2, staffOnly: true },
   { href: "/seo/blog/content", label: "2. Articles", icon: Factory, staffOnly: false },
   { href: "/seo/blog/uploader", label: "3. Uploader", icon: Upload, staffOnly: true },
   { href: "/seo/blog/autopilot", label: "4. Autopilot", icon: Bot, staffOnly: true },

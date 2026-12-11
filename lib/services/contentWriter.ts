@@ -1,6 +1,7 @@
 import { fetchSerpTop10 } from "./dataforseo";
 import { aiComplete, parseJsonAnswer, parseSections, type Provider } from "./ai";
 import { FIRSTHAND_MARKER, MODEL_OPTIONS, DEFAULT_MODEL, type ModelId } from "@/lib/seo/constants";
+import { clientSystemPrompt, type HostedBlog } from "./clientBlog";
 
 // The website template maps these to CSS classes — they must stay exactly these
 // five English strings even though the article itself is Indonesian.
@@ -64,7 +65,7 @@ function cleanSlug(raw: string): string {
   return s.slice(0, 60).replace(/-[^-]*$/, "");
 }
 
-export async function draftPost(keyword: string, modelId: ModelId = DEFAULT_MODEL, opts: { autopilot?: boolean } = {}): Promise<Draft> {
+export async function draftPost(keyword: string, modelId: ModelId = DEFAULT_MODEL, opts: { autopilot?: boolean; blog?: HostedBlog | null } = {}): Promise<Draft> {
   const model = MODEL_OPTIONS.find((m) => m.id === modelId) ?? MODEL_OPTIONS[0];
 
   // Give Claude the live top 10 so it writes against what actually ranks today
@@ -83,7 +84,8 @@ export async function draftPost(keyword: string, modelId: ModelId = DEFAULT_MODE
   }
 
   const answer = await aiComplete({
-    system: systemPrompt(Boolean(opts.autopilot)),
+    // A client with a hosted blog is written in that client's voice; everything else uses the Profesor Toko brief.
+    system: opts.blog ? clientSystemPrompt(opts.blog) : systemPrompt(Boolean(opts.autopilot)),
     user: `Tulis satu artikel blog yang menargetkan kata kunci: "${keyword}".${serpContext}`,
     maxTokens: 16000,
     claudeModel: model.id,
@@ -112,7 +114,10 @@ export async function draftPost(keyword: string, modelId: ModelId = DEFAULT_MODE
   }
 
   draft.slug = cleanSlug(draft.slug);
-  if (!TAGS.includes(draft.tag as (typeof TAGS)[number])) draft.tag = "Optimization";
+  if (opts.blog) {
+    const cats = opts.blog.categories;
+    if (!cats.some((c) => c.toLowerCase() === draft.tag.toLowerCase())) draft.tag = cats[0] ?? "Artikel";
+  } else if (!TAGS.includes(draft.tag as (typeof TAGS)[number])) draft.tag = "Optimization";
   draft.provider = answer.provider;
   draft.fellBackBecause = answer.fellBackBecause;
 
