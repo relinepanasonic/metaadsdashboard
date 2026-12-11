@@ -54,6 +54,8 @@ export default function HostedBlogSettings() {
   const [saved, setSaved] = useState("");
   const [dnsMsg, setDnsMsg] = useState<{ state: string; message: string } | null>(null);
   const [checking, setChecking] = useState(false);
+  const [attaching, setAttaching] = useState(false);
+  const [attachMsg, setAttachMsg] = useState("");
 
   const [host, setHost] = useState("");
   const [brand, setBrand] = useState("");
@@ -127,6 +129,13 @@ export default function HostedBlogSettings() {
     const j = await post({ action: "check-dns" });
     setChecking(false);
     setDnsMsg(j.ok ? { state: j.state, message: j.message } : { state: "error", message: j.error || "Check failed" });
+  }
+
+  async function attachDomain() {
+    setAttaching(true); setAttachMsg("");
+    const j = await post({ action: "add-domain" });
+    setAttaching(false);
+    setAttachMsg(j.ok ? j.message : j.error || "Failed");
   }
 
   async function disable() {
@@ -215,18 +224,21 @@ export default function HostedBlogSettings() {
               <li>
                 <b>Step 1: the client&apos;s team adds one DNS record</b>
                 <div className="mt-2 space-y-1.5 rounded-lg bg-black/30 p-3 font-mono text-[11px]">
-                  <div className="flex items-center justify-between gap-2"><span className="text-slate-500">Type</span><span>CNAME</span></div>
+                  <div className="flex items-center justify-between gap-2"><span className="text-slate-500">Type</span><span>A</span></div>
                   <div className="flex items-center justify-between gap-2"><span className="text-slate-500">Name</span><span className="flex items-center gap-2">{sub} <Copy1 text={sub} /></span></div>
-                  <div className="flex items-center justify-between gap-2"><span className="text-slate-500">Target</span><span className="flex items-center gap-2">cname.vercel-dns.com <Copy1 text="cname.vercel-dns.com" /></span></div>
+                  <div className="flex items-center justify-between gap-2"><span className="text-slate-500">Value</span><span className="flex items-center gap-2">76.76.21.21 <Copy1 text="76.76.21.21" /></span></div>
                 </div>
-                <p className="mt-1.5 text-[11px] text-slate-500">If the DNS is on Cloudflare, set the record to &ldquo;DNS only&rdquo; (grey cloud).</p>
+                <p className="mt-1.5 text-[11px] text-slate-500">A CNAME to <code>cname.vercel-dns.com</code> works too. If the DNS is on Cloudflare, set the record to &ldquo;DNS only&rdquo; (grey cloud). Do not touch any other record, especially email (MX).</p>
               </li>
               <li>
-                <b>Step 2: we add the domain to the publisher on Vercel</b>
-                <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-black/30 p-3 font-mono text-[11px]">
-                  <span className="break-all">vercel domains add {host || "blog.client.com"} --project publisher-web</span>
-                  <Copy1 text={`vercel domains add ${host || "blog.client.com"} --project publisher-web`} />
+                <b>Step 2: attach the address to the publisher</b>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button onClick={attachDomain} disabled={!exists || attaching} className="flex items-center gap-1.5 rounded-lg bg-white/[0.07] px-3 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-white/[0.14] disabled:opacity-40">
+                    {attaching && <Loader2 size={11} className="animate-spin" />} Attach automatically
+                  </button>
+                  <span className="text-[10px] text-slate-500">or run: <code>vercel domains add {host || "blog.client.com"} --project publisher-web</code></span>
                 </div>
+                {attachMsg && <p className="mt-1.5 text-[11px] text-slate-400">{attachMsg}</p>}
               </li>
               <li>
                 <b>Step 3: check it</b>

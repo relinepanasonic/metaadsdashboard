@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/currentUser";
-import { DNS_TARGET, adminDb, cleanHost, getHostedBlog, isHost, type BlogProfile } from "@/lib/services/clientBlog";
+import { DNS_A, DNS_TARGET, adminDb, cleanHost, getHostedBlog, isHost, type BlogProfile } from "@/lib/services/clientBlog";
 
 export const maxDuration = 30;
 
@@ -27,12 +27,12 @@ export async function GET(req: NextRequest) {
     const { count } = await db.from("network_articles").select("id", { count: "exact", head: true }).eq("site_id", blog.id).eq("status", "published");
     articles = count ?? 0;
   }
-  return NextResponse.json({ ok: true, blog, articles, dns: { type: "CNAME", target: DNS_TARGET } });
+  return NextResponse.json({ ok: true, blog, articles, dns: { type: "A", target: DNS_A, altType: "CNAME", altTarget: DNS_TARGET } });
 }
 
 interface SaveBody {
   siteId?: string;
-  action?: "save" | "check-dns" | "disable";
+  action?: "save" | "check-dns" | "disable" | "add-domain";
   host?: string;
   brand?: string;
   mainSiteUrl?: string;
@@ -69,6 +69,26 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
+  // ---- attach the blog address to the publisher project on Vercel (no command line needed) ----
+  if (b.action === "add-domain") {
+    const blog = await getHostedBlog(site.id);
+    if (!blog) return NextResponse.json({ ok: false, error: "Save the blog settings first." }, { status: 400 });
+    const token = process.env.VERCEL_API_TOKEN;
+    if (!token) {
+      return NextResponse.json({ ok: true, state: "manual", message: `Automatic setup is not switched on. Ask the developer to run: vercel domains add ${blog.domain} --project publisher-web` });
+    }
+    const project = process.env.PUBLISHER_VERCEL_PROJECT_ID || "prj_cFOc898XUzncSb38rTjwc13m5TP7";
+    const team = process.env.PUBLISHER_VERCEL_TEAM_ID || "team_ChCOaR3r6u6mSB4ov0Sp1hCY";
+    const r = await fetch(`https://api.vercel.com/v10/projects/${project}/domains?teamId=${team}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: blog.domain }),
+    }).catch(() => null);
+    const j = (await r?.json().catch(() => ({}))) as { error?: { code?: string; message?: string } };
+    if (r && (r.ok || j.error?.code === "domain_already_in_use" || /already/i.test(j.error?.message ?? ""))) return NextResponse.json({ ok: true, state: "added", message: `${blog.domain} is attached to the publisher. It goes live as soon as the DNS record is in place.` });
+    return NextResponse.json({ ok: false, error: j.error?.message || "Vercel did not accept the domain." }, { status: 502 });
+  }
+
   // ---- is the DNS record in place and is our publisher answering on that host? ----
   if (b.action === "check-dns") {
     const blog = await getHostedBlog(site.id);
@@ -79,7 +99,7 @@ export async function POST(req: NextRequest) {
     const cname = ((dns?.Answer ?? []) as { type: number; data: string }[]).filter((a) => a.type === 5).map((a) => a.data.replace(/\.$/, ""));
     const ips = ((dnsA?.Answer ?? []) as { type: number; data: string }[]).filter((a) => a.type === 1).map((a) => a.data);
     if (!cname.length && !ips.length) {
-      return NextResponse.json({ ok: true, state: "no-dns", message: `No DNS record for ${host} yet. Add: CNAME  ${host.split(".")[0]}  →  ${DNS_TARGET}`, cname, ips });
+      return NextResponse.json({ ok: true, state: "no-dns", message: `No DNS record for ${host} yet. Add: A  ${host.split(".")[0]}  →  ${DNS_A}  (or CNAME → ${DNS_TARGET})`, cname, ips });
     }
     let status = 0;
     let robots = "";
@@ -151,5 +171,5 @@ export async function POST(req: NextRequest) {
   const { error: linkErr } = await db.from("search_console_sites").update({ blog_mode: "hosted", blog_site_id: blogId }).eq("id", site.id);
   if (linkErr) return NextResponse.json({ ok: false, error: needsMigration(linkErr.message) ? MIGRATION : linkErr.message }, { status: 500 });
 
-  return NextResponse.json({ ok: true, blog: await getHostedBlog(site.id), dns: { type: "CNAME", target: DNS_TARGET } });
+  return NextResponse.json({ ok: true, blog: await getHostedBlog(site.id), dns: { type: "A", target: DNS_A, altType: "CNAME", altTarget: DNS_TARGET } });
 }

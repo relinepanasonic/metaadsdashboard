@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import CustomSelect from "@/components/CustomSelect";
 import { useWorkspace } from "@/components/WorkspaceProvider";
+import AddWebsiteWizard from "./AddWebsiteWizard";
 
 interface SiteRow {
   id: string;
@@ -282,8 +283,13 @@ export default function ConnectSearchConsole({ serviceAccountEmail }: { serviceA
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Quick add — the primary way to register a website for SEO tools */}
-      <div className="glass-panel p-5">
+      {/* The easy way: type the address, we do the rest */}
+      <AddWebsiteWizard onDone={load} />
+
+      {/* The old manual form, for anyone who wants to type every field */}
+      <details className="group">
+        <summary className="cursor-pointer select-none text-xs font-semibold text-slate-500 hover:text-slate-300">Advanced: add a website manually</summary>
+      <div className="glass-panel mt-3 p-5">
         <div className="mb-1 flex items-center gap-2 text-sm font-semibold text-slate-100">
           <Plus size={16} className="text-cyan-400" /> Add a Website
         </div>
@@ -331,6 +337,7 @@ export default function ConnectSearchConsole({ serviceAccountEmail }: { serviceA
         </div>
         {addError && <div className="mt-2 text-xs text-rose-300">{addError}</div>}
       </div>
+      </details>
 
       {/* Superadmin one-time setup, only shown if not configured */}
       {!configured && (

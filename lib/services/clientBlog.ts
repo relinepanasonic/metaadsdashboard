@@ -41,6 +41,8 @@ export function adminDb() {
   return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
+// Vercel's recommended record for a subdomain is an A record; the CNAME works as well.
+export const DNS_A = "76.76.21.21";
 export const DNS_TARGET = "cname.vercel-dns.com";
 
 // A bare hostname such as blog.client.com (no protocol, path or www).
