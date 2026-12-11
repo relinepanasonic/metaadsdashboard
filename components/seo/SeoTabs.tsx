@@ -15,11 +15,6 @@ const TABS: Tab[] = [
   {
     id: "keywords", href: "/seo/keywords", label: "Keywords", icon: Bookmark,
     match: ["/seo/research", "/seo/keywords", "/seo/rankings"],
-    subs: [
-      { href: "/seo/research", label: "Find", staffOnly: true },
-      { href: "/seo/keywords", label: "Shortlist" },
-      { href: "/seo/rankings", label: "Rank tracker" },
-    ],
   },
   { id: "blog", href: "/seo/blog", label: "Blog", icon: Factory, match: ["/seo/blog", "/seo/content"] },
   { id: "backlinks", href: "/seo/network", label: "Backlinks", icon: Network, match: ["/seo/network"], staffOnly: true },
@@ -51,7 +46,7 @@ export default function SeoTabs() {
           return (
             <Link
               key={t.id}
-              href={t.id === "keywords" && !isClient ? "/seo/research" : t.href}
+              href={t.href}
               className={`-mb-px flex items-center gap-2 border-b-2 px-4 pb-3 pt-2 text-[13px] font-semibold transition-colors ${
                 active ? "border-cyan-400 text-cyan-300" : "border-transparent text-slate-500 hover:text-slate-200"
               }`}
@@ -65,7 +60,7 @@ export default function SeoTabs() {
 
       {subs && subs.length > 1 && (
         <div className="mt-4 inline-flex items-center gap-1 rounded-xl border border-white/[0.07] bg-white/[0.03] p-1" role="tablist">
-          {subs.map((s, i) => {
+          {subs.map((s) => {
             const active = on(pathname, s.href);
             return (
               <Link
@@ -75,7 +70,6 @@ export default function SeoTabs() {
                   active ? "bg-cyan-500/15 text-cyan-200" : "text-slate-400 hover:bg-white/[0.05] hover:text-slate-200"
                 }`}
               >
-                {current?.id === "keywords" && <span className={`grid h-4 w-4 place-items-center rounded-full text-[9px] ${active ? "bg-cyan-400 text-slate-900" : "bg-white/10 text-slate-400"}`}>{i + (isClient ? 2 : 1)}</span>}
                 {s.label}
               </Link>
             );

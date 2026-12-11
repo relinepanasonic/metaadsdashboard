@@ -184,8 +184,7 @@ export default function ContentPage() {
         <div className="text-sm font-semibold text-slate-300">{isClient ? `Nothing published yet — ${selectedSite?.label ?? ""}` : `No keywords to write about yet — ${selectedSite?.label ?? ""}`}</div>
         <div className="mt-1 text-xs text-slate-500">
           {isClient ? "Articles published for your website will appear here." : (
-            <>Save keywords in <Link href="/seo/research" className="text-cyan-300 hover:underline">Research</Link>, or add them in{" "}
-            <Link href="/seo/keywords" className="text-cyan-300 hover:underline">Keywords</Link>. Each one becomes one blog post.</>
+            <>Choose keywords on the <Link href="/seo/keywords" className="text-cyan-300 hover:underline">Keywords</Link> screen. Each one becomes one blog post.</>
           )}
         </div>
       </div>
