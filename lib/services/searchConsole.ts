@@ -280,3 +280,76 @@ export async function fetchKeywordPages(siteUrl: string, startDate: string, endD
   );
   return (json.rows ?? []).map((r) => ({ key: r.keys[0], clicks: r.clicks, impressions: r.impressions, ctr: r.ctr, position: r.position })).sort((a, b) => b.impressions - a.impressions);
 }
+
+// ---- Backlink Network indexing checks ---------------------------------------
+export const SEARCH_CONSOLE_SA_EMAIL = SA_EMAIL ?? "";
+
+// The property a domain was verified as: a Domain property, or (fallback) a URL-prefix one.
+export async function resolveProperty(domain: string): Promise<string | null> {
+  for (const p of [`sc-domain:${domain}`, `https://${domain}/`, `https://www.${domain}/`]) {
+    try {
+      await verifySiteAccess(p);
+      return p;
+    } catch {
+      // try the next form
+    }
+  }
+  return null;
+}
+
+export interface SitemapInfo {
+  path: string;
+  lastSubmitted: string | null;
+  lastDownloaded: string | null;
+  isPending: boolean;
+  errors: number;
+  warnings: number;
+  urls: number | null;
+}
+
+export async function listSitemaps(siteUrl: string): Promise<SitemapInfo[]> {
+  const json = await gscFetch<{ sitemap?: Array<{ path: string; lastSubmitted?: string; lastDownloaded?: string; isPending?: boolean; errors?: string; warnings?: string; contents?: { submitted?: string }[] }> }>(
+    `/sites/${encodeURIComponent(siteUrl)}/sitemaps`
+  );
+  return (json.sitemap ?? []).map((s) => ({
+    path: s.path,
+    lastSubmitted: s.lastSubmitted ?? null,
+    lastDownloaded: s.lastDownloaded ?? null,
+    isPending: Boolean(s.isPending),
+    errors: Number(s.errors) || 0,
+    warnings: Number(s.warnings) || 0,
+    urls: s.contents?.length ? s.contents.reduce((a, c) => a + (Number(c.submitted) || 0), 0) : null,
+  }));
+}
+
+export interface InspectResult {
+  verdict: string | null;
+  coverageState: string | null;
+  indexingState: string | null;
+  lastCrawlTime: string | null;
+  googleCanonical: string | null;
+}
+
+// Google's own answer for one URL (URL Inspection API; about 2,000 inspections a day per property).
+export async function inspectUrl(siteUrl: string, url: string): Promise<InspectResult> {
+  const token = await getAccessToken();
+  const res = await fetch("https://searchconsole.googleapis.com/v1/urlInspection/index:inspect", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ inspectionUrl: url, siteUrl, languageCode: "en-US" }),
+  });
+  if (!res.ok) throw new Error(`URL Inspection API ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  const j = (await res.json()) as { inspectionResult?: { indexStatusResult?: { verdict?: string; coverageState?: string; indexingState?: string; lastCrawlTime?: string; googleCanonical?: string } } };
+  const r = j.inspectionResult?.indexStatusResult ?? {};
+  return { verdict: r.verdict ?? null, coverageState: r.coverageState ?? null, indexingState: r.indexingState ?? null, lastCrawlTime: r.lastCrawlTime ?? null, googleCanonical: r.googleCanonical ?? null };
+}
+
+// Plain-words bucket for Google's coverage wording.
+export function indexState(r: InspectResult): "indexed" | "crawled" | "discovered" | "unknown" | "other" {
+  const c = (r.coverageState ?? "").toLowerCase();
+  if (r.verdict === "PASS" || /^submitted and indexed|^indexed/.test(c)) return "indexed";
+  if (c.includes("crawled")) return "crawled";
+  if (c.includes("discovered")) return "discovered";
+  if (c.includes("unknown to google")) return "unknown";
+  return "other";
+}

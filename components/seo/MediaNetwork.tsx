@@ -26,6 +26,7 @@ import {
 import CustomSelect from "@/components/CustomSelect";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { useSeoSite } from "./SeoSiteProvider";
+import NetworkIndexing from "./NetworkIndexing";
 
 const PREVIEW_HOST = "https://publisher-web-two.vercel.app";
 
@@ -99,7 +100,7 @@ function CopyChip({ value, label }: { value: string; label?: string }) {
 export default function MediaNetwork() {
   const ws = useWorkspace();
   const { sitesForSelectedBrand } = useSeoSite();
-  const [subTab, setSubTab] = useState<"sites" | "publish" | "ledger">("sites");
+  const [subTab, setSubTab] = useState<"sites" | "publish" | "ledger" | "indexing">("sites");
   const [sites, setSites] = useState<NetworkSiteRow[]>([]);
   const [backlinks, setBacklinks] = useState<BacklinkRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -440,6 +441,7 @@ export default function MediaNetwork() {
             { id: "sites" as const, label: "Websites", count: sites.length, icon: Globe2 },
             { id: "publish" as const, label: "Write & Publish", count: totalArticles, icon: Sparkles },
             { id: "ledger" as const, label: "Backlink Ledger", count: workspaceBacklinks.length, icon: Link2 },
+            { id: "indexing" as const, label: "Indexing", count: undefined as number | undefined, icon: Search },
           ].map((t) => {
             const Icon = t.icon;
             const active = subTab === t.id;
@@ -455,7 +457,7 @@ export default function MediaNetwork() {
               >
                 <Icon size={14} />
                 {t.label}
-                <span className="rounded-full bg-white/[0.08] px-1.5 py-0.5 text-[10px] text-slate-300">{t.count}</span>
+                {t.count !== undefined && <span className="rounded-full bg-white/[0.08] px-1.5 py-0.5 text-[10px] text-slate-300">{t.count}</span>}
               </button>
             );
           })}
@@ -776,6 +778,8 @@ export default function MediaNetwork() {
       {/* ==================================================================== */}
       {/* TAB 2: WRITE & PUBLISH                                               */}
       {/* ==================================================================== */}
+      {subTab === "indexing" && <NetworkIndexing />}
+
       {subTab === "publish" && (
         <section className="glass-panel p-5">
           {sites.length === 0 ? (
