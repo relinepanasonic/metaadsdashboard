@@ -1,0 +1,206 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, Loader2, Plus, Search, X } from "lucide-react";
+import { formatNumber } from "@/lib/format";
+import { Difficulty, api, btnGhost, btnPrimary, inputCls, norm } from "./shared";
+
+interface Ranked { keyword: string; volume: number; difficulty: number; position: number; url: string }
+interface Row { keyword: string; volume: number; difficulty: number; best: number; by: string[] }
+type SortKey = "volume" | "difficulty" | "by";
+
+const MIN_VOLUMES = [0, 50, 100, 500, 1000, 5000];
+const bare = (s: string) => s.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
+
+// STEP 1: enter several competitors -> one merged list of what they rank for, highest volume first.
+export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { siteId: string; inShortlist: Set<string>; onAdded: () => void; goNext: () => void }) {
+  const store = `kw-competitors:${siteId}`;
+  const [domains, setDomains] = useState<string[]>([]);
+  const [input, setInput] = useState("");
+  const [results, setResults] = useState<Record<string, Ranked[]>>({});
+  const [busy, setBusy] = useState<string[]>([]);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [limit, setLimit] = useState(100);
+  const [minVol, setMinVol] = useState(100);
+  const [text, setText] = useState("");
+  const [hideSaved, setHideSaved] = useState(true);
+  const [sortKey, setSortKey] = useState<SortKey>("volume");
+  const [asc, setAsc] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [shown, setShown] = useState(100);
+  const [saving, setSaving] = useState(false);
+  const [done, setDone] = useState(0);
+
+  useEffect(() => {
+    try { setDomains(JSON.parse(localStorage.getItem(store) || "[]")); } catch { setDomains([]); }
+    setResults({}); setPicked(new Set());
+  }, [store]);
+  const persist = (d: string[]) => { setDomains(d); try { localStorage.setItem(store, JSON.stringify(d)); } catch {} };
+
+  function addDomains() {
+    const next = input.split(/[\s,;]+/).map(bare).filter((d) => d.includes(".") && !domains.includes(d));
+    if (next.length) persist([...domains, ...next]);
+    setInput("");
+  }
+
+  async function run() {
+    const todo = domains.filter((d) => !results[d]);
+    setErrors({});
+    let i = 0;
+    const worker = async () => {
+      while (i < todo.length) {
+        const d = todo[i++];
+        setBusy((b) => [...b, d]);
+        const r = await api<{ keywords: Ranked[] }>(`/api/seo/research/ranked-keywords?domain=${encodeURIComponent(d)}&limit=${limit}`, "GET");
+        setBusy((b) => b.filter((x) => x !== d));
+        if (r.ok) setResults((p) => ({ ...p, [d]: r.keywords })); else setErrors((p) => ({ ...p, [d]: r.error || "Failed" }));
+      }
+    };
+    await Promise.all([worker(), worker()]);
+  }
+
+  const merged = useMemo(() => {
+    const m = new Map<string, Row>();
+    for (const [d, list] of Object.entries(results)) {
+      for (const k of list) {
+        const key = norm(k.keyword);
+        const cur = m.get(key);
+        if (!cur) m.set(key, { keyword: k.keyword, volume: k.volume, difficulty: k.difficulty, best: k.position, by: [d] });
+        else { cur.by.push(d); cur.volume = Math.max(cur.volume, k.volume); cur.best = Math.min(cur.best, k.position); }
+      }
+    }
+    return [...m.values()];
+  }, [results]);
+
+  const rows = useMemo(() => {
+    const q = norm(text);
+    const r = merged.filter((k) => k.volume >= minVol && (!q || norm(k.keyword).includes(q)) && !(hideSaved && inShortlist.has(norm(k.keyword))));
+    const val = (k: Row) => (sortKey === "by" ? k.by.length : k[sortKey]);
+    return r.sort((a, b) => (asc ? val(a) - val(b) : val(b) - val(a)) || b.volume - a.volume);
+  }, [merged, minVol, text, hideSaved, inShortlist, sortKey, asc]);
+
+  const sortBy = (k: SortKey) => { if (sortKey === k) setAsc((a) => !a); else { setSortKey(k); setAsc(false); } };
+  const Th = ({ k, label }: { k: SortKey; label: string }) => (
+    <th className="px-3 py-2.5 text-right font-semibold">
+      <button onClick={() => sortBy(k)} className={`inline-flex items-center gap-1 hover:text-slate-200 ${sortKey === k ? "text-slate-200" : ""}`}>
+        {label}{sortKey === k ? asc ? <ArrowUp size={10} /> : <ArrowDown size={10} /> : <ArrowUpDown size={10} className="opacity-40" />}
+      </button>
+    </th>
+  );
+
+  const visible = rows.slice(0, shown);
+  const allPicked = visible.length > 0 && visible.every((k) => picked.has(norm(k.keyword)));
+  const toggle = (k: string) => setPicked((p) => { const n = new Set(p); n.has(k) ? n.delete(k) : n.add(k); return n; });
+
+  async function addPicked() {
+    const list = merged.filter((k) => picked.has(norm(k.keyword)));
+    setSaving(true);
+    let n = 0;
+    for (const k of list) {
+      const r = await api("/api/seo/keywords/saved", "POST", { siteId, keyword: k.keyword, volume: k.volume, difficulty: k.difficulty, position: k.best, source: "ranked", context: k.by.join(", ") });
+      if (r.ok) n++;
+    }
+    setSaving(false); setPicked(new Set()); setDone(n); onAdded();
+  }
+
+  const loaded = Object.keys(results).length;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="glass-panel p-4 sm:p-5">
+        <div className="mb-1 text-sm font-semibold text-slate-100">Which competitors do you want to learn from?</div>
+        <p className="mb-3 text-xs text-slate-500">Add several competitor websites. We list every keyword they rank for, merged, highest volume first.</p>
+        <div className="flex flex-wrap gap-2">
+          <input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addDomains()} placeholder="competitor1.com, competitor2.com …" className={`${inputCls} min-w-[260px] flex-1 !py-2.5 !text-sm`} />
+          <button onClick={addDomains} disabled={!input.trim()} className={btnGhost}><Plus size={13} /> Add</button>
+        </div>
+        {domains.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {domains.map((d) => (
+              <span key={d} className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.04] py-1 pl-3 pr-1.5 text-xs text-slate-200">
+                {busy.includes(d) ? <Loader2 size={11} className="animate-spin text-cyan-300" /> : results[d] ? <Check size={11} className="text-emerald-400" /> : null}
+                {d}{results[d] && <span className="text-slate-500">· {results[d].length}</span>}
+                {errors[d] && <span className="text-rose-300" title={errors[d]}>· failed</span>}
+                <button onClick={() => { persist(domains.filter((x) => x !== d)); setResults((p) => { const n = { ...p }; delete n[d]; return n; }); }} className="rounded-full p-0.5 text-slate-500 hover:bg-white/10 hover:text-slate-200"><X size={11} /></button>
+              </span>
+            ))}
+          </div>
+        )}
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button onClick={run} disabled={busy.length > 0 || domains.every((d) => results[d])} className={btnPrimary}>
+            {busy.length > 0 ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />} Get keywords from {domains.filter((d) => !results[d]).length || domains.length || ""} competitor{domains.length === 1 ? "" : "s"}
+          </button>
+          <label className="flex items-center gap-2 text-[11px] text-slate-400">Keywords per competitor
+            <select value={limit} onChange={(e) => setLimit(Number(e.target.value))} className="rounded-md border border-white/[0.12] bg-[#0b0e14] px-2 py-1 text-xs text-slate-200">{[50, 100, 200].map((n) => <option key={n} value={n}>{n}</option>)}</select>
+          </label>
+          <span className="text-[11px] text-slate-600">Each competitor is one paid DataForSEO lookup (about 1 to 2 US cents).</span>
+        </div>
+        {Object.entries(errors).map(([d, e]) => <div key={d} className="mt-2 text-xs text-rose-300">{d}: {e}</div>)}
+      </div>
+
+      {loaded > 0 && (
+        <div className="glass-panel p-4 sm:p-5">
+          <div className="mb-4 flex flex-wrap items-center gap-3">
+            <div className="text-sm font-semibold text-slate-100">{rows.length.toLocaleString()} keywords <span className="font-normal text-slate-500">from {loaded} competitor{loaded === 1 ? "" : "s"}</span></div>
+            <div className="relative ml-auto w-full sm:w-56">
+              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
+              <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Filter keywords…" className={`${inputCls} pl-8`} />
+            </div>
+            <label className="flex items-center gap-2 text-[11px] text-slate-400">Min. searches / mo
+              <select value={minVol} onChange={(e) => setMinVol(Number(e.target.value))} className="rounded-md border border-white/[0.12] bg-[#0b0e14] px-2 py-1.5 text-xs text-slate-200">{MIN_VOLUMES.map((n) => <option key={n} value={n}>{n === 0 ? "Any" : `${formatNumber(n)}+`}</option>)}</select>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 text-[11px] text-slate-400"><input type="checkbox" checked={hideSaved} onChange={(e) => setHideSaved(e.target.checked)} className="accent-cyan-400" /> Hide ones already in my shortlist</label>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[680px] border-collapse text-xs">
+              <thead>
+                <tr className="text-left text-[10px] uppercase tracking-wider text-slate-500">
+                  <th className="w-8 px-2 py-2.5"><input type="checkbox" checked={allPicked} onChange={() => setPicked((p) => { const n = new Set(p); visible.forEach((k) => allPicked ? n.delete(norm(k.keyword)) : n.add(norm(k.keyword))); return n; })} className="accent-cyan-400" aria-label="Select all shown" /></th>
+                  <th className="px-3 py-2.5 font-semibold">Keyword</th>
+                  <Th k="volume" label="Searches / mo" />
+                  <Th k="difficulty" label="Difficulty" />
+                  <Th k="by" label="Competitors" />
+                  <th className="px-3 py-2.5 text-right font-semibold">Best rank</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visible.length === 0 && <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">No keywords match these filters. Try a lower minimum volume.</td></tr>}
+                {visible.map((k) => {
+                  const key = norm(k.keyword), on = picked.has(key), already = inShortlist.has(key);
+                  return (
+                    <tr key={key} onClick={() => !already && toggle(key)} className={`border-t border-white/[0.05] ${already ? "opacity-50" : "cursor-pointer hover:bg-white/[0.03]"} ${on ? "bg-cyan-500/[0.07]" : ""}`}>
+                      <td className="px-2 py-2.5"><input type="checkbox" checked={on} disabled={already} onChange={() => toggle(key)} onClick={(e) => e.stopPropagation()} className="accent-cyan-400" /></td>
+                      <td className="px-3 py-2.5 font-medium text-slate-100">{k.keyword}{already && <span className="ml-2 text-[10px] font-normal text-emerald-400">in shortlist</span>}</td>
+                      <td className="px-3 py-2.5 text-right font-semibold text-slate-100">{formatNumber(k.volume)}</td>
+                      <td className="px-3 py-2.5 text-right"><Difficulty d={k.difficulty} /></td>
+                      <td className="px-3 py-2.5 text-right text-slate-300" title={k.by.join(", ")}>{k.by.length}{k.by.length > 1 && <span className="text-emerald-400"> ★</span>}</td>
+                      <td className="px-3 py-2.5 text-right text-slate-400">#{k.best}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {rows.length > shown && <button onClick={() => setShown((n) => n + 100)} className="mt-3 w-full rounded-lg border border-white/[0.08] py-2 text-xs font-semibold text-slate-400 hover:bg-white/[0.05]">Show 100 more ({rows.length - shown} left)</button>}
+        </div>
+      )}
+
+      {(picked.size > 0 || done > 0) && (
+        <div className="sticky bottom-4 z-20 flex flex-wrap items-center gap-3 rounded-xl border border-cyan-400/30 bg-[#0b1220]/95 px-5 py-3 shadow-2xl backdrop-blur">
+          {picked.size > 0 ? (
+            <>
+              <span className="text-xs text-slate-300"><b className="text-cyan-300">{picked.size}</b> selected</span>
+              <button onClick={() => setPicked(new Set())} className="text-xs text-slate-500 hover:text-slate-300">Clear</button>
+              <button onClick={addPicked} disabled={saving} className={`${btnPrimary} ml-auto`}>{saving ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />} Add {picked.size} to my shortlist</button>
+            </>
+          ) : (
+            <>
+              <span className="text-xs text-emerald-300"><Check size={13} className="mr-1 inline" />{done} keyword{done === 1 ? "" : "s"} added to your shortlist.</span>
+              <button onClick={goNext} className={`${btnPrimary} ml-auto`}>Next: Shortlist</button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

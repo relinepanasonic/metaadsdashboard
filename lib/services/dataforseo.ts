@@ -335,3 +335,33 @@ export async function fetchGoogleTrends(keywords: string[]): Promise<TrendsResul
     rising: merge("rising"),
   };
 }
+
+export interface KeywordOverview { keyword: string; volume: number; difficulty: number; cpcUsd: number; competition: number; intent: KeywordIntent | null }
+
+// Exact numbers for a list of keywords (up to 100 per call): volume, difficulty, CPC, intent.
+export async function fetchKeywordOverview(keywords: string[]): Promise<KeywordOverview[]> {
+  const kws = [...new Set(keywords.map((k) => k.trim()).filter(Boolean))].slice(0, 100);
+  if (!kws.length) return [];
+  const results = await dfsPost<{
+    items?: Array<{
+      keyword?: string;
+      keyword_info?: { search_volume?: number; cpc?: number; competition?: number };
+      keyword_properties?: { keyword_difficulty?: number };
+      search_intent_info?: { main_intent?: string } | null;
+    }>;
+  }>("/dataforseo_labs/google/keyword_overview/live", [{ keywords: kws, location_code: LOCATION_CODE, language_code: LANGUAGE_CODE }]);
+  const byKw = new Map<string, KeywordOverview>();
+  for (const it of results[0]?.items ?? []) {
+    if (!it.keyword) continue;
+    byKw.set(it.keyword.toLowerCase(), {
+      keyword: it.keyword,
+      volume: it.keyword_info?.search_volume ?? 0,
+      difficulty: Math.round(it.keyword_properties?.keyword_difficulty ?? 0),
+      cpcUsd: it.keyword_info?.cpc ?? 0,
+      competition: it.keyword_info?.competition ?? 0,
+      intent: INTENT_MAP[it.search_intent_info?.main_intent ?? ""] ?? null,
+    });
+  }
+  // Keep every keyword that was asked for, even when Google has no data for it.
+  return kws.map((k) => byKw.get(k.toLowerCase()) ?? { keyword: k, volume: 0, difficulty: 0, cpcUsd: 0, competition: 0, intent: null });
+}
