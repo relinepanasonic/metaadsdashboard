@@ -87,7 +87,17 @@ export default function RankTrackerPage() {
   }, [rows]);
   const cur = rows?.find((k) => k.id === active) ?? null;
 
-  if (loadingSites || (rows === null && !error)) return <div className="glass-panel p-6 text-center text-xs text-slate-500">Loading rankings…</div>;
+  if (loadingSites) return <div className="glass-panel p-6 text-center text-xs text-slate-500">Loading rankings…</div>;
+  if (!selected) {
+    return (
+      <div className="glass-panel p-10 text-center">
+        <Star size={28} className="mx-auto mb-3 text-slate-600" />
+        <div className="text-sm font-semibold text-slate-300">No website for this workspace yet</div>
+        <div className="mt-1 text-xs text-slate-500">{isClient ? "Your team has not added a website yet." : <>Add the client&apos;s website under <Link href="/seo/connect" className="text-cyan-300 underline">Websites</Link> first.</>}</div>
+      </div>
+    );
+  }
+  if (rows === null && !error) return <div className="glass-panel p-6 text-center text-xs text-slate-500">Loading rankings…</div>;
 
   if (needsMigration) {
     return (

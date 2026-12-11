@@ -2,17 +2,15 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { PiggyBank, MousePointer2, Target, TrendingUp, Sparkles, Plug, Eye, Percent, CalendarRange } from "lucide-react";
+import { MousePointer2, TrendingUp, Plug, Eye, Percent, CalendarRange, Globe2 } from "lucide-react";
 import KpiCard from "@/components/KpiCard";
 import Panel from "@/components/Panel";
 import CustomSelect from "@/components/CustomSelect";
-import TrafficOverlayChart from "@/components/seo/TrafficOverlayChart";
 import IndexingHealth from "@/components/seo/IndexingHealth";
 import MonthlyTrendChart, { type MonthlyRow } from "@/components/seo/MonthlyTrendChart";
 import SeoInsights from "@/components/seo/SeoInsights";
 import { useSeoSite } from "@/components/seo/SeoSiteProvider";
-import { trafficSeries, dashboardKpis, indexing } from "@/lib/seo/mock";
-import { formatIDR, formatNumber, formatPct } from "@/lib/format";
+import { formatNumber, formatPct } from "@/lib/format";
 
 interface DailyRow {
   date: string;
@@ -102,40 +100,32 @@ export default function SeoDashboardPage() {
     };
   }, [filteredDaily]);
 
-  // Without live Search Console data this page falls back to demo numbers. Staff
-  // know that; a client must never be shown demo figures as their own.
-  if (isClient && !isLive) {
+  // No made-up numbers: a workspace with no connected website shows what to do next, never another
+  // workspace's data and never demo figures.
+  if (!isLive) {
+    if (loadingSites) return <div className="glass-panel p-8 text-center text-xs text-slate-500">Loading…</div>;
+    if (isClient) {
+      return <div className="glass-panel p-8 text-center text-xs text-slate-500">No Search Console data is connected to your website yet. Your account manager can set it up.</div>;
+    }
+    const hasSite = sitesForSelectedBrand.length > 0;
     return (
-      <div className="glass-panel p-8 text-center text-xs text-slate-500">
-        {loadingSites ? "Loading…" : "No Search Console data is connected to your website yet. Your account manager can set it up."}
+      <div className="glass-panel flex flex-col items-center gap-3 p-10 text-center" style={{ boxShadow: "inset 0 0 0 1px rgba(251,191,36,0.25)" }}>
+        {hasSite ? <Plug size={30} className="text-amber-400" /> : <Globe2 size={30} className="text-slate-500" />}
+        <div className="text-base font-semibold text-slate-100">{hasSite ? "Search Console is not connected yet" : "No website for this workspace yet"}</div>
+        <p className="max-w-md text-xs leading-relaxed text-slate-500">
+          {hasSite
+            ? "This workspace has a website, but Google Search Console is not connected, so there are no real numbers to show. Connect it and the traffic, impressions and rankings fill in by themselves."
+            : "Add this client's website to start. Then connect Google Search Console to see real traffic, impressions and rankings for this workspace only."}
+        </p>
+        <Link href="/seo/connect" className="mt-1 flex items-center gap-2 rounded-lg bg-amber-500/15 px-5 py-2.5 text-xs font-semibold text-amber-300 hover:bg-amber-500/25" style={{ boxShadow: "inset 0 0 0 1px rgba(251,191,36,0.4)" }}>
+          {hasSite ? "Connect Search Console" : "Add a website"}
+        </Link>
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Connection banner */}
-      {!loadingSites && !isLive && (
-        <div className="glass-panel flex flex-wrap items-center gap-3 p-4" style={{ boxShadow: "inset 0 0 0 1px rgba(251,191,36,0.3)" }}>
-          <Plug size={18} className="text-amber-400" />
-          <div className="min-w-0">
-            <div className="text-sm font-semibold text-amber-300">You&apos;re viewing demo data</div>
-            <div className="text-xs text-slate-400">
-              {sitesForSelectedBrand.length === 0
-                ? "Add a website and connect Search Console to see real traffic, indexing, and month-over-month trends."
-                : "None of this workspace's websites have Search Console connected yet."}
-            </div>
-          </div>
-          <Link
-            href="/seo/connect"
-            className="ml-auto flex shrink-0 items-center gap-2 rounded-lg bg-amber-500/15 px-4 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/25"
-            style={{ boxShadow: "inset 0 0 0 1px rgba(251,191,36,0.4)" }}
-          >
-            {sitesForSelectedBrand.length === 0 ? "Add a Website" : "Connect Search Console"}
-          </Link>
-        </div>
-      )}
-
       {/* Month range filter (site follows the sidebar workspace) */}
       {isLive && monthOptions.length > 0 && (
         <div className="glass-panel flex flex-wrap items-center gap-3 p-3">
@@ -151,93 +141,42 @@ export default function SeoDashboardPage() {
 
       {/* KPI row */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {isLive ? (
-          <>
-            <KpiCard label="Organic Clicks" value={formatNumber(liveKpis.clicks)} icon={MousePointer2} accent="blue" />
-            <KpiCard label="Impressions" value={formatNumber(liveKpis.impressions)} icon={Eye} accent="violet" />
-            <KpiCard label="Avg. CTR" value={formatPct(liveKpis.ctr)} icon={Percent} accent="cyan" />
-            <KpiCard label="Avg. Position" value={liveKpis.avgPosition.toFixed(1)} icon={TrendingUp} accent="magenta" />
-          </>
-        ) : (
-          <>
-            <KpiCard label="Ad Spend Saved" value={formatIDR(dashboardKpis.adSpendSavedIDR)} delta="18.4%" deltaPositive icon={PiggyBank} accent="cyan" />
-            <KpiCard label="Organic Sessions" value={formatNumber(dashboardKpis.organicSessions)} delta="12.1%" deltaPositive icon={MousePointer2} accent="blue" />
-            <KpiCard label="Organic Conversions" value={formatNumber(dashboardKpis.organicConversions)} delta="6.7%" deltaPositive icon={Target} accent="violet" />
-            <KpiCard label="Avg. Position" value={dashboardKpis.avgPosition.toFixed(1)} delta="1.3" deltaPositive icon={TrendingUp} accent="magenta" />
-          </>
-        )}
+        <KpiCard label="Organic Clicks" value={formatNumber(liveKpis.clicks)} icon={MousePointer2} accent="blue" />
+        <KpiCard label="Impressions" value={formatNumber(liveKpis.impressions)} icon={Eye} accent="violet" />
+        <KpiCard label="Avg. CTR" value={formatPct(liveKpis.ctr)} icon={Percent} accent="cyan" />
+        <KpiCard label="Avg. Position" value={liveKpis.avgPosition.toFixed(1)} icon={TrendingUp} accent="magenta" />
       </div>
 
-      {!isLive && (
-        <div className="glass-panel flex flex-wrap items-center gap-x-8 gap-y-3 p-5" style={{ boxShadow: "inset 0 0 0 1px rgba(34,211,238,0.2)" }}>
-          <div className="flex items-center gap-3">
-            <span className="grid h-11 w-11 place-items-center rounded-xl" style={{ background: "rgba(34,211,238,0.12)", boxShadow: "0 0 0 1px rgba(34,211,238,0.4)" }}>
-              <Sparkles size={22} className="text-cyan-400" />
-            </span>
-            <div>
-              <div className="text-sm font-semibold text-slate-100">Paid ↔ Organic Synergy</div>
-              <div className="text-xs text-slate-500">Organic rankings offsetting Meta ad spend, last 30 days (demo)</div>
-            </div>
-          </div>
-          <div className="ml-auto flex flex-wrap gap-x-8 gap-y-3">
-            <Stat label="Est. spend saved" value={formatIDR(dashboardKpis.adSpendSavedIDR)} accent="#22d3ee" />
-            <Stat label="Organic traffic share" value={`${Math.round((dashboardKpis.organicSessions / (dashboardKpis.organicSessions + dashboardKpis.paidSessions)) * 100)}%`} accent="#8b5cf6" />
-            <Stat label="Blended CPC avoided" value={formatIDR(dashboardKpis.organicClickValueIDR, false)} accent="#d946ef" />
-          </div>
-        </div>
-      )}
-
-      {/* Month-over-month (live) or daily overlay (demo) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Panel
-          title={isLive ? "Month-over-Month Performance" : "Organic vs. Paid Meta Traffic"}
-          subtitle={isLive ? `Clicks, impressions & average position by month — ${data?.site.label ?? ""}` : "Daily sessions, last 30 days (demo)"}
+          title="Month-over-Month Performance"
+          subtitle={`Clicks, impressions & average position by month — ${data?.site.label ?? ""}`}
           className="lg:col-span-2"
           bodyClassName="h-[350px]"
           right={
             <div className="text-right">
-              <div className="neon-text-cyan text-lg font-black">
-                {isLive ? formatNumber(liveKpis.clicks) : formatNumber(dashboardKpis.organicSessions)}
-              </div>
-              <div className="text-[10px] text-slate-500">{isLive ? "total clicks (selected range)" : "organic sessions"}</div>
+              <div className="neon-text-cyan text-lg font-black">{formatNumber(liveKpis.clicks)}</div>
+              <div className="text-[10px] text-slate-500">total clicks (selected range)</div>
             </div>
           }
         >
-          {isLive ? (
-            loadingData ? (
-              <div className="grid h-full place-items-center text-xs text-slate-500">Loading Search Console data…</div>
-            ) : filteredMonthly.length > 0 ? (
-              <MonthlyTrendChart data={filteredMonthly} />
-            ) : (
-              <div className="grid h-full place-items-center text-xs text-slate-500">No data yet for this range.</div>
-            )
+          {loadingData ? (
+            <div className="grid h-full place-items-center text-xs text-slate-500">Loading Search Console data…</div>
+          ) : filteredMonthly.length > 0 ? (
+            <MonthlyTrendChart data={filteredMonthly} />
           ) : (
-            <TrafficOverlayChart data={trafficSeries} />
+            <div className="grid h-full place-items-center text-xs text-slate-500">No data yet for this range.</div>
           )}
         </Panel>
 
-        <Panel title="Indexing Health" subtitle={isLive ? "From your sitemaps" : "Pages indexed vs. errors (demo)"} bodyClassName="h-[350px]">
-          <IndexingHealth
-            indexed={isLive ? (data?.coverage.indexed ?? 0) : indexing.indexed}
-            discoveredNotIndexed={isLive ? (data?.coverage.notIndexed ?? 0) : indexing.discoveredNotIndexed}
-            errors404={isLive ? 0 : indexing.errors404}
-            crawlErrors={isLive ? 0 : indexing.crawlErrors}
-          />
+        <Panel title="Indexing Health" subtitle="From your sitemaps" bodyClassName="h-[350px]">
+          <IndexingHealth indexed={data?.coverage.indexed ?? 0} discoveredNotIndexed={data?.coverage.notIndexed ?? 0} errors404={0} crawlErrors={0} />
         </Panel>
       </div>
 
       {isLive && selected && data && (
         <SeoInsights siteId={selected} daily={filteredDaily} monthly={filteredMonthly} isClient={isClient} />
       )}
-    </div>
-  );
-}
-
-function Stat({ label, value, accent }: { label: string; value: string; accent: string }) {
-  return (
-    <div>
-      <div className="text-lg font-black" style={{ color: accent }}>{value}</div>
-      <div className="text-[10px] uppercase tracking-wider text-slate-500">{label}</div>
     </div>
   );
 }
