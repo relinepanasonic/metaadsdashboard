@@ -80,6 +80,7 @@ export default function ConnectSearchConsole({ serviceAccountEmail }: { serviceA
   const ws = useWorkspace();
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [sites, setSites] = useState<SiteRow[]>([]);
+  const [showAll, setShowAll] = useState(false);
   const [clients, setClients] = useState<ClientOption[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -273,6 +274,8 @@ export default function ConnectSearchConsole({ serviceAccountEmail }: { serviceA
     });
   }
 
+  const shownTop = sites.filter((s) => !s.parent_site_id && (showAll || !ws.workspaceId || s.client_id === ws.workspaceId));
+
   if (loading) {
     return (
       <div className="glass-panel p-8 text-center text-sm text-slate-500">
@@ -372,13 +375,21 @@ export default function ConnectSearchConsole({ serviceAccountEmail }: { serviceA
       {/* Sites list */}
       {sites.length > 0 && (
         <div className="glass-panel p-5">
-          <h3 className="mb-1 text-sm font-semibold text-slate-100">Your Websites</h3>
-          <p className="mb-3 text-xs text-slate-500">
-            Selling multiple products off one site? Add each product as a sub-site — it scopes traffic data to just that page path, inheriting the parent&apos;s Search Console access instead of needing its own.
-          </p>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-100">{showAll ? "All websites" : `Websites of ${ws.workspace?.name ?? "this workspace"}`}</h3>
+              <p className="text-xs text-slate-500">{showAll ? "Every client, staff view only." : `${shownTop.length} website${shownTop.length === 1 ? "" : "s"} in this workspace.`}</p>
+            </div>
+            {!ws.isClient && (
+              <label className="flex cursor-pointer items-center gap-2 text-[11px] text-slate-400">
+                <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} className="accent-cyan-400" />
+                Show all workspaces
+              </label>
+            )}
+          </div>
+          {shownTop.length === 0 && <div className="rounded-lg border border-dashed border-white/[0.1] p-6 text-center text-xs text-slate-500">No website for this workspace yet. Type an address above to add one.</div>}
           <div className="flex flex-col gap-2">
-            {sites
-              .filter((s) => !s.parent_site_id)
+            {shownTop
               .map((top) => [top, ...sites.filter((s) => s.parent_site_id === top.id)])
               .flat()
               .map((s) => {
