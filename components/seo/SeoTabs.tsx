@@ -2,77 +2,84 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, SearchCode, Factory, Sparkles, Wrench, Bookmark, Globe2, Network, LineChart } from "lucide-react";
-import CustomSelect from "@/components/CustomSelect";
+import { LayoutDashboard, Bookmark, Factory, Sparkles, Network, Settings2 } from "lucide-react";
 import { useSeoSite } from "./SeoSiteProvider";
 
-// Tabs a client can open. Research, Backlink Network, GEO and Technical are staff-only.
-const CLIENT_TABS = new Set(["/seo", "/seo/keywords", "/seo/rankings", "/seo/blog"]);
+// One workflow, left to right: see how it is going -> pick keywords -> write for them -> link to them -> AI search -> set up.
+// Each tab owns the pages under it; the second row shows the steps inside the tab you are in.
+type Sub = { href: string; label: string; staffOnly?: boolean };
+type Tab = { id: string; href: string; label: string; icon: typeof LayoutDashboard; match: string[]; staffOnly?: boolean; subs?: Sub[] };
 
-const CORE_TABS = [
-  { href: "/seo", label: "Overview", icon: LayoutDashboard },
-  { href: "/seo/research", label: "Research", icon: SearchCode },
-  { href: "/seo/keywords", label: "Keywords", icon: Bookmark },
-  { href: "/seo/rankings", label: "Rank Tracker", icon: LineChart },
-  { href: "/seo/blog", label: "Blog Engine", icon: Factory },
-  { href: "/seo/network", label: "Backlink Network", icon: Network },
+const TABS: Tab[] = [
+  { id: "overview", href: "/seo", label: "Overview", icon: LayoutDashboard, match: ["/seo"] },
+  {
+    id: "keywords", href: "/seo/keywords", label: "Keywords", icon: Bookmark,
+    match: ["/seo/research", "/seo/keywords", "/seo/rankings"],
+    subs: [
+      { href: "/seo/research", label: "Find", staffOnly: true },
+      { href: "/seo/keywords", label: "Shortlist" },
+      { href: "/seo/rankings", label: "Rank tracker" },
+    ],
+  },
+  { id: "blog", href: "/seo/blog", label: "Blog", icon: Factory, match: ["/seo/blog", "/seo/content"] },
+  { id: "backlinks", href: "/seo/network", label: "Backlinks", icon: Network, match: ["/seo/network"], staffOnly: true },
+  { id: "geo", href: "/seo/geo", label: "GEO", icon: Sparkles, match: ["/seo/geo"], staffOnly: true },
+  {
+    id: "setup", href: "/seo/connect", label: "Setup", icon: Settings2, match: ["/seo/connect", "/seo/technical", "/seo/website"], staffOnly: true,
+    subs: [
+      { href: "/seo/connect", label: "Websites" },
+      { href: "/seo/technical", label: "Technical checks" },
+    ],
+  },
 ];
 
-const LAB_TABS = [
-  { href: "/seo/geo", label: "GEO", icon: Sparkles },
-  { href: "/seo/technical", label: "Technical", icon: Wrench },
-];
+const on = (pathname: string, base: string) => (base === "/seo" ? pathname === "/seo" : pathname === base || pathname.startsWith(base + "/"));
 
 export default function SeoTabs() {
   const pathname = usePathname();
-  const { isClient, sitesForSelectedBrand, selected, setSelected, loading } = useSeoSite();
-  const core = isClient ? CORE_TABS.filter((t) => CLIENT_TABS.has(t.href)) : CORE_TABS;
-  const labs = isClient ? [] : LAB_TABS;
-
-  const renderTab = (t: (typeof CORE_TABS)[number], muted = false) => {
-    const active = pathname === t.href || (t.href !== "/seo" && pathname.startsWith(t.href + "/"));
-    const Icon = t.icon;
-    return (
-      <Link
-        key={t.href}
-        href={t.href}
-        className={`flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all ${
-          active
-            ? "bg-cyan-500/15 text-cyan-300"
-            : muted
-              ? "text-slate-500 hover:bg-white/[0.04] hover:text-slate-300"
-              : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
-        }`}
-        style={active ? { boxShadow: "inset 0 0 0 1px rgba(34,211,238,0.35)" } : undefined}
-      >
-        <Icon size={14} style={active ? { color: "#22d3ee" } : undefined} />
-        {t.label}
-      </Link>
-    );
-  };
+  const { isClient } = useSeoSite();
+  const tabs = TABS.filter((t) => !(isClient && t.staffOnly));
+  const current = tabs.find((t) => t.match.some((m) => on(pathname, m)));
+  const subs = current?.subs?.filter((s) => !(isClient && s.staffOnly));
 
   return (
-    <div className="mb-6 flex flex-wrap items-center gap-1.5 rounded-xl border border-white/[0.06] bg-[#0b0e14]/60 p-1.5">
-      {core.map((t) => renderTab(t, false))}
+    <div className="mb-6">
+      <nav className="flex flex-wrap items-center gap-x-1 border-b border-white/[0.07]" aria-label="SEO sections">
+        {tabs.map((t) => {
+          const active = current?.id === t.id;
+          const Icon = t.icon;
+          return (
+            <Link
+              key={t.id}
+              href={t.id === "keywords" && !isClient ? "/seo/research" : t.href}
+              className={`-mb-px flex items-center gap-2 border-b-2 px-4 pb-3 pt-2 text-[13px] font-semibold transition-colors ${
+                active ? "border-cyan-400 text-cyan-300" : "border-transparent text-slate-500 hover:text-slate-200"
+              }`}
+            >
+              <Icon size={15} />
+              {t.label}
+            </Link>
+          );
+        })}
+      </nav>
 
-      {labs.length > 0 && (
-        <>
-          <span className="mx-1 hidden h-4 w-px bg-white/[0.08] sm:inline-block" />
-          {labs.map((t) => renderTab(t, true))}
-        </>
-      )}
-
-      {/* Only shown when this single workspace has multiple websites/subsites. */}
-      {!loading && sitesForSelectedBrand.length > 1 && (
-        <div className="ml-auto flex items-center gap-2 pr-1">
-          <Globe2 size={14} className="shrink-0 text-slate-500" />
-          <CustomSelect
-            size="sm"
-            className="min-w-[190px]"
-            value={selected}
-            onChange={setSelected}
-            options={sitesForSelectedBrand.map((s) => ({ value: s.id, label: s.label }))}
-          />
+      {subs && subs.length > 1 && (
+        <div className="mt-4 inline-flex items-center gap-1 rounded-xl border border-white/[0.07] bg-white/[0.03] p-1" role="tablist">
+          {subs.map((s, i) => {
+            const active = on(pathname, s.href);
+            return (
+              <Link
+                key={s.href}
+                href={s.href}
+                className={`flex items-center gap-2 rounded-lg px-4 py-1.5 text-xs font-semibold transition-colors ${
+                  active ? "bg-cyan-500/15 text-cyan-200" : "text-slate-400 hover:bg-white/[0.05] hover:text-slate-200"
+                }`}
+              >
+                {current?.id === "keywords" && <span className={`grid h-4 w-4 place-items-center rounded-full text-[9px] ${active ? "bg-cyan-400 text-slate-900" : "bg-white/10 text-slate-400"}`}>{i + (isClient ? 2 : 1)}</span>}
+                {s.label}
+              </Link>
+            );
+          })}
         </div>
       )}
     </div>

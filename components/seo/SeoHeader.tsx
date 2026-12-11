@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { Search, Settings2, Building2, CheckCircle2, AlertCircle, Globe2, Plug } from "lucide-react";
+import { Search, Building2, CheckCircle2, AlertCircle, Globe2, Plug } from "lucide-react";
 import { useSeoSite } from "./SeoSiteProvider";
+import CustomSelect from "@/components/CustomSelect";
 
 // Shows the SEO #1 title + live connection status pills for the active workspace's website
 // so you can see at a glance what is connected and jump straight to fix anything missing.
 export default function SeoHeader() {
-  const { loading, isClient, clientName, selectedSite } = useSeoSite();
+  const { loading, isClient, clientName, selectedSite, sitesForSelectedBrand, selected, setSelected } = useSeoSite();
 
   const gscOk = selectedSite?.status === "connected";
   const blogOk = Boolean(selectedSite?.publish_url && selectedSite?.publish_secret);
@@ -33,7 +34,7 @@ export default function SeoHeader() {
             </span>
           )}
         </div>
-        <p className="text-xs text-slate-500">Search traffic, keywords, blog autopilot &amp; backlink network</p>
+        <p className="text-xs text-slate-500">Pick keywords, write for them, link to them, track the result</p>
       </div>
 
       {!loading && isClient && (
@@ -45,6 +46,9 @@ export default function SeoHeader() {
 
       {!loading && !isClient && (
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          {sitesForSelectedBrand.length > 1 && (
+            <CustomSelect size="sm" className="min-w-[190px]" value={selected} onChange={setSelected} options={sitesForSelectedBrand.map((x) => ({ value: x.id, label: x.label }))} />
+          )}
           {/* Quick status pills — click to jump straight to setup if not connected */}
           {selectedSite ? (
             <>
@@ -83,12 +87,6 @@ export default function SeoHeader() {
             </Link>
           )}
 
-          <Link
-            href="/seo/connect"
-            className="flex shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-white/[0.08]"
-          >
-            <Settings2 size={13} /> Websites
-          </Link>
         </div>
       )}
     </div>
