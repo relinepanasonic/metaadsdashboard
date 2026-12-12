@@ -352,9 +352,6 @@ export default function WebsiteConnect() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="glass-panel p-4 text-xs leading-relaxed text-slate-400" style={{ boxShadow: "inset 0 0 0 1px rgba(34,211,238,0.2)" }}>
-        <b className="text-slate-200">How publishing works.</b> You write and approve a post in <b className="text-slate-200">Blog → Review</b>, and watch each upload in <b className="text-slate-200">Blog → Publish</b>. This app then sends it to the website&apos;s own publish endpoint, which puts it on the site in the site&apos;s own design. Each website needs that endpoint once, plus a shared secret so only this app can publish. <b className="text-slate-200">Test connection</b> checks all of it without publishing anything.
-      </div>
       {sites.length === 0 ? (
         <div className="glass-panel p-8 text-center text-xs text-slate-500">No website for this workspace yet. Add one in Setup → Websites.</div>
       ) : (
