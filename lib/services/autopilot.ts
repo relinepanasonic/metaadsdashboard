@@ -85,6 +85,9 @@ async function runGroupBlog(s: AutopilotSetting, opts: { preview?: boolean; now?
     const perWeek = Number(site?.publish_cadence_per_week) || 2;
     const last = Math.max(0, ...(made ?? []).map((m) => (m.published_at ? Date.parse(m.published_at as string) : 0)));
     const gapDays = Math.floor(7 / perWeek);
+    // Both rules: spaced out, and never more than the chosen number in any 7 days (spacing alone rounds up: 5 a week became 7).
+    const thisWeek = (made ?? []).filter((m) => m.published_at && Date.now() - Date.parse(m.published_at as string) < 7 * 86_400_000 - 3_600_000).length;
+    if (thisWeek >= perWeek) return { ok: true, message: `Waiting: ${perWeek} article(s) already went out in the last 7 days.` };
     if (last && Date.now() - last < gapDays * 86_400_000 - 3_600_000) return { ok: true, message: `Waiting: ${perWeek} article(s) a week, the last one went out less than ${gapDays} day(s) ago.` };
   }
 

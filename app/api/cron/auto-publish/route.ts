@@ -31,11 +31,22 @@ export async function GET(req: NextRequest) {
   const results: { site: string; published?: string; skipped?: string; error?: string }[] = [];
 
   for (const site of sites ?? []) {
-    const intervalHours = (7 * 24) / site.publish_cadence_per_week;
-    // 12h grace so a daily cron that lands a few minutes early still counts as due.
+    const gapDays = Math.floor(7 / site.publish_cadence_per_week);
+    // 1h grace so a daily cron that lands a few minutes early still counts as due.
     const dueAt = site.last_auto_published_at
-      ? new Date(new Date(site.last_auto_published_at).getTime() + (intervalHours - 12) * 3600_000)
+      ? new Date(new Date(site.last_auto_published_at).getTime() + (gapDays * 24 - 1) * 3600_000)
       : new Date(0);
+    // Never more than the chosen number in any 7 days, however the article was published.
+    const { count: thisWeek } = await db
+      .from("saved_keywords")
+      .select("id", { count: "exact", head: true })
+      .eq("site_id", site.id)
+      .eq("status", "published")
+      .gt("published_at", new Date(Date.now() - (7 * 24 - 1) * 3600_000).toISOString());
+    if ((thisWeek ?? 0) >= site.publish_cadence_per_week) {
+      results.push({ site: site.label, skipped: "weekly number already reached" });
+      continue;
+    }
     if (dueAt > new Date()) {
       results.push({ site: site.label, skipped: `not due until ${dueAt.toISOString()}` });
       continue;
