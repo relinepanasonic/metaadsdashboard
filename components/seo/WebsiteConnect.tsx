@@ -5,7 +5,6 @@ import { useSeoSite } from "./SeoSiteProvider";
 import { AlertTriangle, Check, CheckCircle2, Copy, ExternalLink, Eye, EyeOff, KeyRound, Loader2, Plug, Rocket, XCircle } from "lucide-react";
 import CustomSelect from "@/components/CustomSelect";
 import { genericSitePrompt, profesorSitePrompt } from "@/lib/seo/websitePrompts";
-import { aiOfficeBlogPrompt } from "@/lib/seo/aiOfficePrompt";
 import type { ConnectionState } from "@/lib/seo/classifyPublish";
 
 interface Site {
