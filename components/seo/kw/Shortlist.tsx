@@ -3,13 +3,13 @@
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, BarChart3, Plus, Search, X } from "lucide-react";
 import { formatNumber } from "@/lib/format";
-import { Difficulty, Empty, Saved, api, btnGhost, btnPrimary, inputCls, norm } from "./shared";
+import { Difficulty, Empty, Group, Saved, TIER_CLS, api, btnGhost, btnPrimary, inputCls, norm } from "./shared";
 
 type SortKey = "volume" | "difficulty" | "keyword";
 const SOURCE: Record<string, string> = { research: "Idea", gap: "Gap", ranked: "Competitor", manual: "Typed in" };
 
 // STEP 2: the keywords you picked. Choose the ones to analyse.
-export default function Shortlist({ siteId, items, onChanged, onAnalyse, goCompetitors }: { siteId: string; items: Saved[]; onChanged: () => void; onAnalyse: (k: string[]) => void; goCompetitors: () => void }) {
+export default function Shortlist({ siteId, items, groups, onChanged, onAnalyse, goCompetitors }: { siteId: string; items: Saved[]; groups: Group[]; onChanged: () => void; onAnalyse: (k: string[]) => void; goCompetitors: () => void }) {
   const [text, setText] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("volume");
   const [asc, setAsc] = useState(false);
@@ -44,7 +44,7 @@ export default function Shortlist({ siteId, items, onChanged, onAnalyse, goCompe
   }
 
   async function removePicked() {
-    const ids = [...picked];
+    const ids = items.filter((k) => picked.has(k.id) && !k.group_id).map((k) => k.id);
     setPicked(new Set());
     await Promise.all(ids.map((id) => api(`/api/seo/keywords/saved/${id}`, "DELETE")));
     onChanged();
@@ -66,7 +66,7 @@ export default function Shortlist({ siteId, items, onChanged, onAnalyse, goCompe
       ) : (
         <div className="glass-panel p-4 sm:p-5">
           <div className="mb-4 flex flex-wrap items-center gap-3">
-            <div className="text-sm font-semibold text-slate-100">{items.length} keywords in your shortlist</div>
+            <div className="text-sm font-semibold text-slate-100">{items.length} keywords <span className="font-normal text-slate-500">· {items.filter((k) => k.group_id).length} already in a group</span></div>
             <div className="relative ml-auto w-full sm:w-60">
               <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />
               <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Filter keywords…" className={`${inputCls} pl-8`} />
@@ -88,7 +88,7 @@ export default function Shortlist({ siteId, items, onChanged, onAnalyse, goCompe
                 {rows.map((k) => (
                   <tr key={k.id} onClick={() => toggle(k.id)} className={`cursor-pointer border-t border-white/[0.05] hover:bg-white/[0.03] ${picked.has(k.id) ? "bg-cyan-500/[0.07]" : ""}`}>
                     <td className="px-2 py-2.5"><input type="checkbox" checked={picked.has(k.id)} onChange={() => toggle(k.id)} onClick={(e) => e.stopPropagation()} className="accent-cyan-400" /></td>
-                    <td className="px-3 py-2.5 font-medium text-slate-100">{k.keyword}</td>
+                    <td className="px-3 py-2.5 font-medium text-slate-100">{k.keyword}{k.group_id && <span className="ml-2 inline-flex items-center gap-1 rounded-md border border-white/[0.1] bg-white/[0.04] py-0.5 pl-1 pr-2 text-[10px] font-normal text-slate-300"><span className={`rounded px-1 font-bold ${TIER_CLS[k.tier ?? 2]}`}>P{k.tier ?? 2}</span>already in {groups.find((g) => g.id === k.group_id)?.name ?? "a group"}</span>}</td>
                     <td className="px-3 py-2.5 text-right text-slate-200">{k.volume != null ? formatNumber(k.volume) : "—"}</td>
                     <td className="px-3 py-2.5 text-right">{k.difficulty != null ? <Difficulty d={k.difficulty} /> : <span className="text-slate-600">—</span>}</td>
                     <td className="px-3 py-2.5 text-slate-500">{SOURCE[k.source] ?? k.source}{k.context && k.source === "ranked" ? ` · ${k.context}` : ""}</td>

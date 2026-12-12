@@ -72,6 +72,10 @@ export default function KeywordsPage() {
     const seen = new Set<string>();
     return keywords.filter((k) => !k.group_id && !k.focus).filter((k) => { const n = norm(k.keyword); if (seen.has(n)) return false; seen.add(n); return true; });
   }, [keywords]);
+  const allKeywords = useMemo(() => {
+    const seen = new Set<string>();
+    return keywords.filter((k) => { const n = norm(k.keyword); if (seen.has(n)) return false; seen.add(n); return true; });
+  }, [keywords]);
   const inShortlist = useMemo(() => new Set(keywords.map((k) => norm(k.keyword))), [keywords]);
   const prioCount = keywords.filter((k) => k.group_id || k.focus).length;
 
@@ -101,13 +105,6 @@ export default function KeywordsPage() {
     if (groupId === "new") { const g = await newGroup(m.keyword); if (!g) return; gid = g.id; }
     const id = await ensureSaved(m);
     if (id && (await place(id, gid, tier))) { await reload(); loadRanks(); }
-  }
-
-  async function createSuggested(picks: Metric[]) {
-    const g = await newGroup(picks[0].keyword);
-    if (!g) return;
-    for (let i = 0; i < picks.length; i++) { const id = await ensureSaved(picks[i]); if (id) await place(id, g.id, (i + 1) as 1 | 2 | 3); }
-    await reload(); loadRanks(); setStep("priorities");
   }
 
   // The AI plan: one group per page, keywords placed with their priority.
@@ -166,8 +163,8 @@ export default function KeywordsPage() {
       {error && <div className="rounded-lg bg-rose-500/10 p-3 text-xs text-rose-300">{error}</div>}
 
       {step === "competitors" && !isClient && <Competitors siteId={selected} inShortlist={inShortlist} onAdded={loadKeywords} goNext={() => setStep("shortlist")} />}
-      {step === "shortlist" && !isClient && <Shortlist siteId={selected} items={shortlist} onChanged={loadKeywords} onAnalyse={(k) => { setAnalyseList((p) => [...p, ...k.filter((x) => !p.some((y) => norm(y) === norm(x)))]); setStep("analyse"); }} goCompetitors={() => setStep("competitors")} />}
-      {step === "analyse" && !isClient && <Analyse siteId={selected} onCreateGroups={createGroups} list={analyseList} setList={setAnalyseList} groups={groups} shortlistKeywords={shortlist.map((k) => k.keyword)} onAssign={assign} onCreateSuggested={createSuggested} />}
+      {step === "shortlist" && !isClient && <Shortlist siteId={selected} items={allKeywords} groups={groups} onChanged={loadKeywords} onAnalyse={(k) => { setAnalyseList((p) => [...p, ...k.filter((x) => !p.some((y) => norm(y) === norm(x)))]); setStep("analyse"); }} goCompetitors={() => setStep("competitors")} />}
+      {step === "analyse" && !isClient && <Analyse siteId={selected} onCreateGroups={createGroups} list={analyseList} setList={setAnalyseList} groups={groups} shortlistKeywords={shortlist.map((k) => k.keyword)} keywords={keywords} onAssign={assign} onNewGroup={async (name) => { await newGroup(name); await loadGroups(); }} />}
       {(step === "priorities" || isClient) && (
         <Priorities
           groups={groups} pages={pages} keywords={keywords} ranks={ranks} loadingRanks={loadingRanks} isClient={isClient} needsGroups={needsGroups}
