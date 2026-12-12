@@ -31,10 +31,42 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(0);
 
+  const aboutKey = `kw-about:${siteId}`, removedKey = `kw-removed:${siteId}`;
+  const [about, setAbout] = useState("");
+  const [removed, setRemoved] = useState<Set<string>>(new Set());
+  const [showRemoved, setShowRemoved] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
+  const [cleanMsg, setCleanMsg] = useState("");
+
   useEffect(() => {
     try { setDomains(JSON.parse(localStorage.getItem(store) || "[]")); } catch { setDomains([]); }
-    setResults({}); setPicked(new Set());
-  }, [store]);
+    try { setAbout(localStorage.getItem(aboutKey) || ""); setRemoved(new Set(JSON.parse(localStorage.getItem(removedKey) || "[]"))); } catch { setRemoved(new Set()); }
+    setResults({}); setPicked(new Set()); setCleanMsg("");
+  }, [store, aboutKey, removedKey]);
+  const saveRemoved = (s: Set<string>) => { setRemoved(s); try { localStorage.setItem(removedKey, JSON.stringify([...s])); } catch {} };
+  const saveAbout = (v: string) => { setAbout(v); try { localStorage.setItem(aboutKey, v); } catch {} };
+
+  // Ask the AI which keywords have nothing to do with this website, then hide them.
+  async function cleanUp() {
+    setCleaning(true); setCleanMsg("");
+    const todo = merged.filter((k) => k.volume >= minVol && !removed.has(norm(k.keyword)) && !inShortlist.has(norm(k.keyword))).sort((a, b) => b.volume - a.volume);
+    const batches: string[][] = [];
+    for (let i = 0; i < todo.length; i += 150) batches.push(todo.slice(i, i + 150).map((k) => k.keyword));
+    const out = new Set(removed);
+    let failed = "";
+    let i = 0;
+    const worker = async () => {
+      while (i < batches.length) {
+        const b = batches[i++];
+        const r = await api<{ unrelated: string[] }>("/api/seo/research/relevance", "POST", { about, keywords: b });
+        if (r.ok) r.unrelated.forEach((k) => out.add(norm(k))); else failed = r.error || "Failed";
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    saveRemoved(out);
+    setCleaning(false);
+    setCleanMsg(failed ? failed : `Removed ${out.size - removed.size} unrelated keywords.`);
+  }
   const persist = (d: string[]) => { setDomains(d); try { localStorage.setItem(store, JSON.stringify(d)); } catch {} };
 
   function addDomains() {
@@ -74,10 +106,10 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
 
   const rows = useMemo(() => {
     const q = norm(text);
-    const r = merged.filter((k) => k.volume >= minVol && (!q || norm(k.keyword).includes(q)) && !(hideSaved && inShortlist.has(norm(k.keyword))));
+    const r = merged.filter((k) => k.volume >= minVol && (!q || norm(k.keyword).includes(q)) && !(hideSaved && inShortlist.has(norm(k.keyword))) && removed.has(norm(k.keyword)) === showRemoved);
     const val = (k: Row) => (sortKey === "by" ? k.by.length : k[sortKey]);
     return r.sort((a, b) => (asc ? val(a) - val(b) : val(b) - val(a)) || b.volume - a.volume);
-  }, [merged, minVol, text, hideSaved, inShortlist, sortKey, asc]);
+  }, [merged, minVol, text, hideSaved, inShortlist, sortKey, asc, removed, showRemoved]);
 
   const sortBy = (k: SortKey) => { if (sortKey === k) setAsc((a) => !a); else { setSortKey(k); setAsc(false); } };
   const Th = ({ k, label }: { k: SortKey; label: string }) => (
@@ -140,6 +172,22 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
 
       {loaded > 0 && (
         <div className="glass-panel p-4 sm:p-5">
+          <div className="mb-4 rounded-lg border border-white/[0.08] bg-white/[0.02] p-3">
+            <div className="mb-1 text-xs font-semibold text-slate-200">Remove keywords that do not fit your website</div>
+            <p className="mb-2 text-[11px] text-slate-500">Competitors often rank for unrelated things. Say what this website sells and the AI removes everything else. You can also remove single rows with the X.</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input value={about} onChange={(e) => saveAbout(e.target.value)} placeholder="e.g. We sell Panasonic water heaters and home appliances in Indonesia" className={`${inputCls} min-w-[260px] flex-1`} />
+              <button onClick={cleanUp} disabled={cleaning || !about.trim()} className={btnPrimary}>{cleaning ? <Loader2 size={13} className="animate-spin" /> : <X size={13} />} Remove unrelated</button>
+            </div>
+            {cleanMsg && <div className="mt-2 text-[11px] text-emerald-300">{cleanMsg}</div>}
+            {removed.size > 0 && (
+              <div className="mt-2 flex items-center gap-3 text-[11px] text-slate-500">
+                {removed.size} removed
+                <button onClick={() => setShowRemoved((v) => !v)} className="text-cyan-300 hover:underline">{showRemoved ? "Back to the list" : "Show removed"}</button>
+                <button onClick={() => { saveRemoved(new Set()); setShowRemoved(false); }} className="hover:text-slate-300">Restore all</button>
+              </div>
+            )}
+          </div>
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <div className="text-sm font-semibold text-slate-100">{rows.length.toLocaleString()} keywords <span className="font-normal text-slate-500">from {loaded} competitor{loaded === 1 ? "" : "s"}</span></div>
             <div className="relative ml-auto w-full sm:w-56">
@@ -161,10 +209,11 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
                   <Th k="difficulty" label="Difficulty" />
                   <Th k="by" label="Competitors" />
                   <th className="px-3 py-2.5 text-right font-semibold">Best rank</th>
+                  <th className="w-8 px-2 py-2.5" />
                 </tr>
               </thead>
               <tbody>
-                {visible.length === 0 && <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">No keywords match these filters. Try a lower minimum volume.</td></tr>}
+                {visible.length === 0 && <tr><td colSpan={7} className="px-3 py-8 text-center text-slate-500">No keywords match these filters. Try a lower minimum volume.</td></tr>}
                 {visible.map((k) => {
                   const key = norm(k.keyword), on = picked.has(key), already = inShortlist.has(key);
                   return (
@@ -175,6 +224,9 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
                       <td className="px-3 py-2.5 text-right"><Difficulty d={k.difficulty} /></td>
                       <td className="px-3 py-2.5 text-right text-slate-300" title={k.by.join(", ")}>{k.by.length}{k.by.length > 1 && <span className="text-emerald-400"> ★</span>}</td>
                       <td className="px-3 py-2.5 text-right text-slate-400">#{k.best}</td>
+                      <td className="px-2 py-2.5 text-right">
+                        <button title={showRemoved ? "Restore" : "Remove from list"} onClick={(e) => { e.stopPropagation(); const n = new Set(removed); showRemoved ? n.delete(key) : n.add(key); saveRemoved(n); setPicked((p) => { const q = new Set(p); q.delete(key); return q; }); }} className="rounded p-1 text-slate-600 hover:bg-white/10 hover:text-rose-300">{showRemoved ? <Plus size={12} /> : <X size={12} />}</button>
+                      </td>
                     </tr>
                   );
                 })}
@@ -191,6 +243,7 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
             <>
               <span className="text-xs text-slate-300"><b className="text-cyan-300">{picked.size}</b> selected</span>
               <button onClick={() => setPicked(new Set())} className="text-xs text-slate-500 hover:text-slate-300">Clear</button>
+              <button onClick={() => { saveRemoved(new Set([...removed, ...picked])); setPicked(new Set()); }} className="text-xs text-rose-300 hover:underline">Remove {picked.size} from list</button>
               <button onClick={addPicked} disabled={saving} className={`${btnPrimary} ml-auto`}>{saving ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />} Add {picked.size} to my shortlist</button>
             </>
           ) : (
