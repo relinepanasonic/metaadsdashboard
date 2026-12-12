@@ -50,8 +50,8 @@ function Detail({ rk, mounted }: { rk?: Rank; mounted: boolean }) {
 }
 
 // STEP 4: the groups. Priority 1 = the one we want at #1; Priority 2 and 3 support it. Live Google positions are right here.
-export default function Priorities({ groups, keywords, ranks, loadingRanks, isClient, needsGroups, onRefresh, onNewGroup, onGroupField, onDeleteGroup, onMove, goAnalyse }: {
-  groups: Group[]; keywords: Saved[]; ranks: Map<string, Rank>; loadingRanks: boolean; isClient: boolean; needsGroups: boolean;
+export default function Priorities({ groups, pages, keywords, ranks, loadingRanks, isClient, needsGroups, onRefresh, onNewGroup, onGroupField, onDeleteGroup, onMove, goAnalyse }: {
+  groups: Group[]; pages: string[]; keywords: Saved[]; ranks: Map<string, Rank>; loadingRanks: boolean; isClient: boolean; needsGroups: boolean;
   onRefresh: () => void; onNewGroup: (name: string) => Promise<void>;
   onGroupField: (id: string, f: { name?: string; targetUrl?: string | null }) => Promise<void>;
   onDeleteGroup: (id: string) => Promise<void>;
@@ -141,7 +141,12 @@ export default function Priorities({ groups, keywords, ranks, loadingRanks, isCl
               {p1 && <span className="hidden text-[11px] text-slate-500 sm:inline">Goal: <b className="text-amber-200">{p1.keyword}</b> at #1</span>}
               <div className="ml-auto flex items-center gap-2">
                 {isClient ? (g.target_url && <span className="max-w-[260px] truncate text-[11px] text-slate-500">{g.target_url}</span>) : (
-                  <input defaultValue={g.target_url ?? ""} onBlur={(e) => e.target.value.trim() !== (g.target_url ?? "") && onGroupField(g.id, { targetUrl: e.target.value.trim() || null })} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} placeholder="Page that should rank: https://…" className={`${inputCls} !w-72`} />
+                  <select value={g.target_url ?? ""} onChange={(e) => { let v = e.target.value; if (v === "__other") { v = (window.prompt("Full page URL (https://…)") ?? "").trim(); if (!v) return; } if (v !== (g.target_url ?? "")) onGroupField(g.id, { targetUrl: v || null }); }} className={`${inputCls} !w-72`} title="The page that should rank for this group">
+                    <option value="">No page yet. Write a new one</option>
+                    {g.target_url && !pages.includes(g.target_url) && <option value={g.target_url}>{shortUrl(g.target_url)}</option>}
+                    {pages.map((u) => <option key={u} value={u}>{shortUrl(u)}</option>)}
+                    <option value="__other">Other URL…</option>
+                  </select>
                 )}
                 {!isClient && <button onClick={() => confirm(`Delete the group “${g.name}”? Its keywords go back to the shortlist.`) && onDeleteGroup(g.id)} title="Delete group" className="rounded-md p-1.5 text-slate-600 hover:bg-rose-500/10 hover:text-rose-300"><Trash2 size={14} /></button>}
               </div>

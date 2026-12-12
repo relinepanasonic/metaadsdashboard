@@ -15,7 +15,9 @@ export interface Rank {
 }
 export interface Metric { keyword: string; volume: number; difficulty: number; cpcUsd: number; intent: string | null }
 
-export const norm = (s: string) => s.toLowerCase().trim();
+export interface SuggestedGroup { name: string; page: string | null; keywords: (Metric & { tier: 1 | 2 | 3 })[] }
+
+export const norm =(s: string) => s.toLowerCase().trim();
 export const pos = (p: number | null) => (p == null ? "—" : p.toLocaleString("id-ID", { maximumFractionDigits: 1 }));
 export const tone = (p: number | null) => (p == null ? "text-slate-500" : p <= 3 ? "text-emerald-300" : p <= 10 ? "text-cyan-300" : p <= 20 ? "text-amber-300" : "text-rose-300");
 export const lineColor = (p: number | null) => (p == null ? "#64748b" : p <= 3 ? "#34d399" : p <= 10 ? "#22d3ee" : p <= 20 ? "#fbbf24" : "#fb7185");

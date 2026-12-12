@@ -8,7 +8,7 @@ import Competitors from "@/components/seo/kw/Competitors";
 import Shortlist from "@/components/seo/kw/Shortlist";
 import Analyse from "@/components/seo/kw/Analyse";
 import Priorities from "@/components/seo/kw/Priorities";
-import { Group, Metric, Rank, Saved, api, norm } from "@/components/seo/kw/shared";
+import { Group, Metric, Rank, Saved, SuggestedGroup, api, norm } from "@/components/seo/kw/shared";
 
 // One screen, four steps: 1 Competitors -> 2 Shortlist -> 3 Analyse -> 4 Priorities (the groups we push and track).
 type Step = "competitors" | "shortlist" | "analyse" | "priorities";
@@ -26,6 +26,7 @@ export default function KeywordsPage() {
   const [needsGroups, setNeedsGroups] = useState(false);
   const [error, setError] = useState("");
   const [analyseList, setAnalyseList] = useState<string[]>([]);
+  const [pages, setPages] = useState<string[]>([]);
 
   const loadKeywords = useCallback(async () => {
     if (!selected) { setKeywords([]); setLoading(false); return; }
@@ -50,6 +51,11 @@ export default function KeywordsPage() {
   }, [selected]);
 
   useEffect(() => { setLoading(true); setStepSet(false); setAnalyseList([]); loadKeywords(); loadGroups(); loadRanks(); }, [loadKeywords, loadGroups, loadRanks]);
+  useEffect(() => {
+    setPages([]);
+    if (!selected || isClient) return;
+    fetch(`/api/seo/site-pages?siteId=${selected}`, { cache: "no-store" }).then((r) => r.json()).then((j) => j?.ok && setPages(j.pages ?? [])).catch(() => {});
+  }, [selected, isClient]);
 
   // The first time a workspace opens, start where the work is: no keywords -> step 1, a shortlist but no groups -> step 2.
   useEffect(() => {
@@ -104,6 +110,16 @@ export default function KeywordsPage() {
     await reload(); loadRanks(); setStep("priorities");
   }
 
+  // The AI plan: one group per page, keywords placed with their priority.
+  async function createGroups(gs: SuggestedGroup[]) {
+    for (const g of gs) {
+      const grp = await newGroup(g.name, g.page ?? undefined);
+      if (!grp) continue;
+      for (const k of g.keywords) { const id = await ensureSaved(k); if (id) await place(id, grp.id, k.tier); }
+    }
+    await reload(); loadRanks(); setStep("priorities");
+  }
+
   const steps: { id: Step; label: string; hint: string; icon: typeof Swords; n: number | null; staff?: boolean }[] = [
     { id: "competitors", label: "Competitors", hint: "Who to learn from", icon: Swords, n: null, staff: true },
     { id: "shortlist", label: "Shortlist", hint: "Keywords you picked", icon: ListChecks, n: shortlist.length, staff: true },
@@ -151,10 +167,10 @@ export default function KeywordsPage() {
 
       {step === "competitors" && !isClient && <Competitors siteId={selected} inShortlist={inShortlist} onAdded={loadKeywords} goNext={() => setStep("shortlist")} />}
       {step === "shortlist" && !isClient && <Shortlist siteId={selected} items={shortlist} onChanged={loadKeywords} onAnalyse={(k) => { setAnalyseList((p) => [...p, ...k.filter((x) => !p.some((y) => norm(y) === norm(x)))]); setStep("analyse"); }} goCompetitors={() => setStep("competitors")} />}
-      {step === "analyse" && !isClient && <Analyse list={analyseList} setList={setAnalyseList} groups={groups} shortlistKeywords={shortlist.map((k) => k.keyword)} onAssign={assign} onCreateSuggested={createSuggested} />}
+      {step === "analyse" && !isClient && <Analyse siteId={selected} onCreateGroups={createGroups} list={analyseList} setList={setAnalyseList} groups={groups} shortlistKeywords={shortlist.map((k) => k.keyword)} onAssign={assign} onCreateSuggested={createSuggested} />}
       {(step === "priorities" || isClient) && (
         <Priorities
-          groups={groups} keywords={keywords} ranks={ranks} loadingRanks={loadingRanks} isClient={isClient} needsGroups={needsGroups}
+          groups={groups} pages={pages} keywords={keywords} ranks={ranks} loadingRanks={loadingRanks} isClient={isClient} needsGroups={needsGroups}
           onRefresh={loadRanks}
           onNewGroup={async (name) => { await newGroup(name); await loadGroups(); }}
           onGroupField={async (id, f) => { const r = await api(`/api/seo/keyword-groups/${id}`, "PATCH", f); if (!r.ok) setError(r.error || "Could not save."); await reload(); loadRanks(); }}
