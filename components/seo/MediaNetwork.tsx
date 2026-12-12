@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowLeftRight,
+  Trophy,
   Check,
   Copy,
   ExternalLink,
@@ -27,6 +28,7 @@ import CustomSelect from "@/components/CustomSelect";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { useSeoSite } from "./SeoSiteProvider";
 import NetworkIndexing from "./NetworkIndexing";
+import BacklinkTargets from "./BacklinkTargets";
 
 const PREVIEW_HOST = "https://publisher-web-two.vercel.app";
 
@@ -100,7 +102,7 @@ function CopyChip({ value, label }: { value: string; label?: string }) {
 export default function MediaNetwork() {
   const ws = useWorkspace();
   const { sitesForSelectedBrand } = useSeoSite();
-  const [subTab, setSubTab] = useState<"sites" | "publish" | "ledger" | "indexing">("sites");
+  const [subTab, setSubTab] = useState<"targets" | "sites" | "publish" | "ledger" | "indexing">("targets");
   const [sites, setSites] = useState<NetworkSiteRow[]>([]);
   const [backlinks, setBacklinks] = useState<BacklinkRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -214,7 +216,6 @@ export default function MediaNetwork() {
     [ledgerScope, backlinks, workspaceBacklinks]
   );
 
-  const totalArticles = useMemo(() => sites.reduce((a, s) => a + s.article_count, 0), [sites]);
 
   const ledgerStats = useMemo(() => {
     const total = visibleBacklinks.length;
@@ -443,15 +444,16 @@ export default function MediaNetwork() {
 
   return (
     <div className="flex flex-col gap-5">
-      {/* Clean 3-tab sub-navigation */}
+      {/* Three steps (Targets -> Publish -> Results), with the network setup on the right. */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-3">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2">
           {[
-            { id: "sites" as const, label: "Websites", count: sites.length, icon: Globe2 },
-            { id: "publish" as const, label: "Write & Publish", count: totalArticles, icon: Sparkles },
-            { id: "ledger" as const, label: "Backlink Ledger", count: workspaceBacklinks.length, icon: Link2 },
-            { id: "indexing" as const, label: "Indexing", count: undefined as number | undefined, icon: Search },
-          ].map((t) => {
+            { id: "targets" as const, label: "1. Targets", icon: Trophy, setup: false },
+            { id: "publish" as const, label: "2. Write & Publish", icon: Sparkles, setup: false },
+            { id: "ledger" as const, label: "3. Results", icon: Link2, setup: false },
+            { id: "sites" as const, label: `Network websites (${sites.length})`, icon: Globe2, setup: true },
+            { id: "indexing" as const, label: "Indexing", icon: Search, setup: true },
+          ].map((t, i) => {
             const Icon = t.icon;
             const active = subTab === t.id;
             return (
@@ -459,14 +461,13 @@ export default function MediaNetwork() {
                 key={t.id}
                 type="button"
                 onClick={() => setSubTab(t.id)}
-                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all ${
+                className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-all ${i === 3 ? "ml-auto " : ""}${t.setup ? "border border-white/[0.08] " : ""}${
                   active ? "bg-cyan-500/15 text-cyan-200" : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
                 }`}
                 style={active ? { boxShadow: "inset 0 0 0 1px rgba(34,211,238,0.35)" } : undefined}
               >
                 <Icon size={14} />
                 {t.label}
-                {t.count !== undefined && <span className="rounded-full bg-white/[0.08] px-1.5 py-0.5 text-[10px] text-slate-300">{t.count}</span>}
               </button>
             );
           })}
@@ -788,6 +789,18 @@ export default function MediaNetwork() {
       {/* TAB 2: WRITE & PUBLISH                                               */}
       {/* ==================================================================== */}
       {subTab === "indexing" && <NetworkIndexing />}
+
+      {subTab === "targets" && (
+        <BacklinkTargets
+          network={sites}
+          links={backlinks}
+          onWrite={(plan) => {
+            setPubSiteId(plan.siteId); setPubMode("ai"); setIncludeBacklink(true);
+            setTargetUrl(plan.target); setAnchorText(plan.anchor); setPubTopic(plan.topic); setPubCategory("");
+            setSubTab("publish");
+          }}
+        />
+      )}
 
       {subTab === "publish" && (
         <section className="glass-panel p-5">
