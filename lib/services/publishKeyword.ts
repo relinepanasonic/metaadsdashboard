@@ -1,5 +1,5 @@
 import { db } from "@/lib/supabase/db";
-import { FIRSTHAND_MARKER } from "@/lib/seo/constants";
+import { stripFirsthand } from "@/lib/seo/constants";
 import { logBlogEvent } from "./blogLog";
 import { getHostedBlog, publishHostedArticle } from "./clientBlog";
 
@@ -59,9 +59,7 @@ async function doPublish(id: string, ctx: LogContext): Promise<{ url: string }> 
 
   if (row.status === "published") throw new PublishError("Kata kunci ini sudah dipublikasikan.");
   if (!row.draft_html || !row.draft_title || !row.draft_slug) throw new PublishError("Draft belum lengkap.");
-  if (row.draft_html.includes(FIRSTHAND_MARKER)) {
-    throw new PublishError('Bagian "Dari Pengalaman Kami" masih placeholder. Isi dulu dengan pengalaman nyata sebelum publish.');
-  }
+  row.draft_html = stripFirsthand(row.draft_html); // older drafts still carry the empty placeholder
 
   const { data: site, error: siteErr } = await db
     .from("search_console_sites")

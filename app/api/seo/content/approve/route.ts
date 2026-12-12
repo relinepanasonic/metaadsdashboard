@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/supabase/db";
 import { getCurrentUser } from "@/lib/auth/currentUser";
-import { FIRSTHAND_MARKER } from "@/lib/seo/constants";
+import { stripFirsthand } from "@/lib/seo/constants";
 
 // Queues a finished draft into its site's auto-publish drip — the cron
 // publishes approved posts in FIFO order as each site's cadence allows.
@@ -18,11 +18,9 @@ export async function POST(req: NextRequest) {
   if (row.status !== "drafted") {
     return NextResponse.json({ ok: false, error: "Only a finished draft can be approved for auto-publish." }, { status: 409 });
   }
-  if (!row.draft_html || row.draft_html.includes(FIRSTHAND_MARKER)) {
-    return NextResponse.json({ ok: false, error: 'Fill in "Dari Pengalaman Kami" before approving.' }, { status: 400 });
-  }
+  if (!row.draft_html) return NextResponse.json({ ok: false, error: "This article has no text yet." }, { status: 400 });
 
-  const { error } = await db.from("saved_keywords").update({ status: "approved", approved_at: new Date().toISOString() }).eq("id", id);
+  const { error } = await db.from("saved_keywords").update({ status: "approved", draft_html: stripFirsthand(row.draft_html), approved_at: new Date().toISOString() }).eq("id", id);
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true });
 }

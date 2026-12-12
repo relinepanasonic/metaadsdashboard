@@ -169,7 +169,7 @@ export default function Autopilot() {
             </div>
             <div className="sm:col-span-2"><LastRun s={blogSaved} /></div>
             <p className="sm:col-span-2 rounded-lg bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-200">
-              Autopilot posts are published without the “Dari Pengalaman Kami” section, because nobody is there to fill in real experience and the AI must not invent it. Posts are checked for length (at least 500 words) first; one that fails is kept as a draft in Blog → Review.
+              Autopilot writes and publishes on its own, with no review. Each article is checked for length (at least 500 words); one that fails is kept as a draft in Blog → Review.
             </p>
           </div>
         )}

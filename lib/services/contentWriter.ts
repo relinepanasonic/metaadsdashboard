@@ -1,6 +1,6 @@
 import { fetchSerpTop10 } from "./dataforseo";
 import { aiComplete, parseJsonAnswer, parseSections, type Provider } from "./ai";
-import { FIRSTHAND_MARKER, MODEL_OPTIONS, DEFAULT_MODEL, type ModelId } from "@/lib/seo/constants";
+import { stripFirsthand, MODEL_OPTIONS, DEFAULT_MODEL, type ModelId } from "@/lib/seo/constants";
 import { clientSystemPrompt, type HostedBlog } from "./clientBlog";
 
 // The website template maps these to CSS classes — they must stay exactly these
@@ -18,16 +18,12 @@ export interface Draft {
   fellBackBecause?: string;
 }
 
-function systemPrompt(autopilot: boolean): string {
-  return SYSTEM_BASE.replace("__RULE5__", autopilot ? RULE5_AUTOPILOT : RULE5_MANUAL);
+function systemPrompt(): string {
+  return SYSTEM_BASE.replace("__RULE5__", RULE5);
 }
 
-const RULE5_MANUAL = `5. Artikel HARUS memuat tepat satu bagian <h2>Dari Pengalaman Kami</h2> yang isinya persis satu paragraf placeholder:
-   <p>${FIRSTHAND_MARKER} — contoh nyata dari toko yang kamu tangani, angka asli, atau kesalahan yang sering kamu temui]</p>
-   Jangan diisi sendiri. Biarkan persis seperti itu.`;
-
-// Unattended posts have nobody to fill in real experience, and the model must not invent it, so the section is simply left out.
-const RULE5_AUTOPILOT = `5. JANGAN menulis bagian "Dari Pengalaman Kami" dan JANGAN mengaku punya pengalaman pribadi, klien, atau hasil nyata. Tulis panduan praktis berbasis prinsip yang umum diketahui.`;
+// Nobody is asked to add personal experience, and the model must never invent it.
+const RULE5 = `5. JANGAN menulis bagian "Dari Pengalaman Kami" dan JANGAN mengaku punya pengalaman pribadi, klien, atau hasil nyata. Tulis panduan praktis berbasis prinsip yang umum diketahui.`;
 
 const SYSTEM_BASE = `Kamu penulis konten untuk "Profesor Toko Online", konsultan optimasi e-commerce di Indonesia (sejak 2021), melayani seller Shopee, TikTok Shop, dan Tokopedia. Layanan: optimasi toko, friend order, editing foto/video produk, rekrutmen TikTok affiliate.
 
@@ -87,7 +83,7 @@ export async function draftPost(keyword: string, modelId: ModelId = DEFAULT_MODE
   }
 
   const sup = opts.support;
-  let system = opts.blog ? clientSystemPrompt(opts.blog) : systemPrompt(Boolean(opts.autopilot));
+  let system = opts.blog ? clientSystemPrompt(opts.blog) : systemPrompt();
   // Without a hosted blog profile, a client's article must not be written as Profesor Toko.
   if (sup && !opts.blog) system = system.replace(/^Kamu penulis konten untuk[^\n]*/, `Kamu penulis konten untuk bisnis "${sup.brand}" (${sup.domain}). ${sup.about}`);
   const linkRule = sup ? `\n\nArtikel ini mendukung halaman ${sup.url}. Sisipkan TEPAT SATU tautan <a href="${sup.url}">${sup.anchor}</a> secara alami di bagian tengah artikel (tag <a> diperbolehkan untuk tautan ini saja). Jangan membuat tautan lain.` : "";
@@ -123,6 +119,7 @@ export async function draftPost(keyword: string, modelId: ModelId = DEFAULT_MODE
   }
 
   draft.slug = cleanSlug(draft.slug);
+  draft.bodyHtml = stripFirsthand(draft.bodyHtml);
   if (sup && !draft.bodyHtml.includes(sup.url)) draft.bodyHtml += `\n<p>Lihat juga: <a href="${sup.url}">${sup.anchor}</a>.</p>`;
   if (opts.blog) {
     const cats = opts.blog.categories;

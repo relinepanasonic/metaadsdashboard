@@ -176,7 +176,7 @@ export default function ContentPage() {
 
   const buckets = [
     { key: "idea", label: "To write", tint: "text-slate-300" },
-    { key: "drafted", label: "Draft ready — needs your input", tint: "text-amber-300" },
+    { key: "drafted", label: "Draft ready", tint: "text-amber-300" },
     { key: "approved", label: "Queued for auto-publish", tint: "text-cyan-300" },
     { key: "published", label: "Published", tint: "text-emerald-300" },
   ] as const;
@@ -239,8 +239,13 @@ export default function ContentPage() {
                             onClick={() => setOpenId(isOpen ? null : item.id)}
                             className="rounded-lg bg-white/[0.06] px-3 py-1.5 text-[11px] font-semibold text-slate-300 hover:bg-white/[0.1]"
                           >
-                            {isOpen ? "Tutup" : "Edit"}
+                            {isOpen ? "Close" : "Read / edit"}
                           </button>
+                          {!needsInput && (
+                            <button onClick={() => publish(item)} disabled={busyId === item.id} className="flex items-center gap-1.5 rounded-lg bg-emerald-500/15 px-3 py-1.5 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50">
+                              <Send size={12} /> {busyId === item.id ? "Publishing…" : "Publish now"}
+                            </button>
+                          )}
                         </>
                       )}
 

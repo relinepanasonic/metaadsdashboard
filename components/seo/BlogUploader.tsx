@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, CalendarClock, CheckCircle2, ExternalLink, Inbox, Loader2, Plug, RefreshCw, Rocket, XCircle } from "lucide-react";
 import { useSeoSite } from "@/components/seo/SeoSiteProvider";
-import { FIRSTHAND_MARKER } from "@/lib/seo/constants";
 import type { ConnectionState } from "@/lib/seo/classifyPublish";
 
 interface SiteInfo {
@@ -97,7 +96,7 @@ export default function BlogUploader() {
     load();
   }, [load]);
 
-  const needsExperience = (i: Item) => Boolean(i.draft_html?.includes(FIRSTHAND_MARKER));
+  const needsExperience = (_i: Item) => false; // the experience placeholder is gone: nothing to fill in
   const queue = useMemo(() => items.filter((i) => i.status === "approved"), [items]);
   const drafts = useMemo(() => items.filter((i) => i.status === "drafted"), [items]);
   const lastUpload = rows.find((r) => r.event === "upload");

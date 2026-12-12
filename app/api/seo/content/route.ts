@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/supabase/db";
 import { getCurrentUser } from "@/lib/auth/currentUser";
 import { getClientScope } from "@/lib/auth/scope";
+import { stripFirsthand } from "@/lib/seo/constants";
 
 // Every saved keyword for one site plus its draft/publish state — the
 // Content Engine board.
@@ -34,7 +35,8 @@ export async function GET(req: NextRequest) {
   }
 
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-  return NextResponse.json({ ok: true, items: data ?? [] });
+  const items = ((data ?? []) as unknown as { draft_html?: string | null }[]).map((r) => (r.draft_html ? { ...r, draft_html: stripFirsthand(r.draft_html) } : r));
+  return NextResponse.json({ ok: true, items });
 }
 
 // Saves edits the user made to a draft before publishing.

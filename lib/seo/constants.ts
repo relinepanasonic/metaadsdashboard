@@ -18,3 +18,10 @@ export const DEFAULT_MODEL: ModelId = "claude-haiku-4-5-20251001"; // cheapest; 
 export function isValidModelId(id: string): id is ModelId {
   return MODEL_OPTIONS.some((m) => m.id === id);
 }
+
+// Removes the old "Dari Pengalaman Kami" placeholder section (heading + placeholder paragraph) from a draft.
+export function stripFirsthand(html: string): string {
+  return html
+    .replace(/(<h2[^>]*>(?:(?!<\/h2>)[\s\S])*<\/h2>\s*)?<p[^>]*>(?:(?!<\/p>)[\s\S])*?\[ISI PENGALAMAN ANDA DI SINI(?:(?!<\/p>)[\s\S])*<\/p>/g, "")
+    .trim();
+}

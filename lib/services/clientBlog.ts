@@ -1,5 +1,4 @@
 import { createClient } from "@supabase/supabase-js";
-import { FIRSTHAND_MARKER } from "@/lib/seo/constants";
 
 // A client's blog hosted by us on their own subdomain (blog.client.com). The pages are served by the
 // publisher app from network_sites rows with kind = 'client'; the articles live in network_articles.
@@ -104,9 +103,7 @@ ATURAN YANG TIDAK BOLEH DILANGGAR:
 2. JANGAN mengarang statistik, persentase, angka pasar, harga, spesifikasi produk, atau klaim kinerja. Kalau sebuah klaim butuh angka yang tidak diberikan di atas, tulis kalimatnya tanpa angka.
 3. JANGAN mengarang studi kasus, testimoni, nama pelanggan, penghargaan, atau hasil klien.
 4. JANGAN menyebut regulasi/hukum kecuali kamu yakin namanya benar.
-5. Artikel HARUS memuat tepat satu bagian <h2>${en ? "From Our Experience" : "Dari Pengalaman Kami"}</h2> yang isinya persis satu paragraf placeholder:
-   <p>${FIRSTHAND_MARKER} — fakta nyata dari ${b.brand}: contoh pelanggan, angka asli, foto, atau kesalahan yang sering ditemui]</p>
-   Jangan diisi sendiri. Tim akan mengisinya dengan data asli sebelum terbit.
+5. JANGAN menulis bagian pengalaman pribadi dan JANGAN mengaku punya pengalaman, pelanggan, atau hasil nyata. Tulis panduan praktis berdasarkan prinsip yang umum diketahui.
 6. Jawab dulu pertanyaan pembaca di 2-3 kalimat pertama, baru jelaskan.
 ${links.length ? `7. Sisipkan 2-3 tautan natural ke halaman berikut memakai <a href="...">teks anchor yang deskriptif</a> (jangan semua ke satu halaman):\n${links.map((l) => `   - ${l.label}: ${l.url}`).join("\n")}` : ""}
 ${p.cta_label ? `8. Tutup dengan satu paragraf ajakan singkat yang mengarah ke: "${p.cta_label}".` : ""}
