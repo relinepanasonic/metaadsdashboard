@@ -2,10 +2,9 @@
 
 import { Fragment, useEffect, useState } from "react";
 import { ResponsiveContainer, LineChart, Line, ComposedChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from "recharts";
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Plus, RefreshCw, Trash2, Trophy, X, Link2, Loader2, PenLine } from "lucide-react";
-import Link from "next/link";
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Plus, RefreshCw, Trash2, Trophy, X } from "lucide-react";
 import { formatNumber } from "@/lib/format";
-import { Change, Difficulty, Empty, Group, Rank, Saved, TIER_CLS, TIER_LABEL, btnGhost, btnPrimary, dLabel, inputCls, lineColor, norm, pos, shortUrl, tone, api } from "./shared";
+import { Change, Difficulty, Empty, Group, Rank, Saved, TIER_CLS, TIER_LABEL, btnGhost, btnPrimary, dLabel, inputCls, lineColor, norm, pos, shortUrl, tone } from "./shared";
 
 const TICK = { fill: "#7c8bb0", fontSize: 11 };
 
@@ -51,8 +50,7 @@ function Detail({ rk, mounted }: { rk?: Rank; mounted: boolean }) {
 }
 
 // STEP 4: the groups. Priority 1 = the one we want at #1; Priority 2 and 3 support it. Live Google positions are right here.
-export default function Priorities({ siteId, articles, onArticle, groups, pages, keywords, ranks, loadingRanks, isClient, needsGroups, onRefresh, onNewGroup, onGroupField, onDeleteGroup, onMove, goAnalyse }: {
-  siteId: string; articles: Saved[]; onArticle: () => void;
+export default function Priorities({ groups, pages, keywords, ranks, loadingRanks, isClient, needsGroups, onRefresh, onNewGroup, onGroupField, onDeleteGroup, onMove, goAnalyse }: {
   groups: Group[]; pages: string[]; keywords: Saved[]; ranks: Map<string, Rank>; loadingRanks: boolean; isClient: boolean; needsGroups: boolean;
   onRefresh: () => void; onNewGroup: (name: string) => Promise<void>;
   onGroupField: (id: string, f: { name?: string; targetUrl?: string | null }) => Promise<void>;
@@ -61,17 +59,6 @@ export default function Priorities({ siteId, articles, onArticle, groups, pages,
   goAnalyse: () => void;
 }) {
   const [mounted, setMounted] = useState(false);
-  const [writing, setWriting] = useState("");
-  const [writeErr, setWriteErr] = useState<Record<string, string>>({});
-  async function writeSupport(g: Group) {
-    setWriting(g.id); setWriteErr((p) => ({ ...p, [g.id]: "" }));
-    let about = "";
-    try { about = localStorage.getItem(`kw-about:${siteId}`) || ""; } catch {}
-    const r = await api<{ id: string }>("/api/seo/content/support", "POST", { groupId: g.id, about });
-    setWriting("");
-    if (!r.ok) setWriteErr((p) => ({ ...p, [g.id]: r.error || "Could not write the article." }));
-    onArticle();
-  }
   const [open, setOpen] = useState("");
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
@@ -167,33 +154,6 @@ export default function Priorities({ siteId, articles, onArticle, groups, pages,
             <div className="overflow-x-auto px-2 sm:px-3">
               {rows.length ? <table className="w-full min-w-[760px] border-collapse text-xs">{head}<tbody>{rows.map((k) => <Row key={k.id} k={k} g={g} />)}</tbody></table> : <div className="px-3 py-6 text-center text-xs text-slate-500">No keywords in this group yet.</div>}
             </div>
-            {!isClient && (() => {
-              const mine = articles.filter((a) => a.context === g.id);
-              const q = p1 && g.target_url ? new URLSearchParams({ target: g.target_url, anchor: p1.keyword, topic: `tips memilih ${p1.keyword}` }).toString() : "";
-              return (
-                <div className="border-t border-white/[0.06] bg-white/[0.015] px-4 py-3 sm:px-5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Next steps</span>
-                    <button disabled={!q || writing !== ""} onClick={() => writeSupport(g)} className="inline-flex items-center gap-1.5 rounded-lg bg-violet-500/15 px-3 py-2 text-xs font-semibold text-violet-200 hover:bg-violet-500/25 disabled:opacity-40">
-                      {writing === g.id ? <Loader2 size={13} className="animate-spin" /> : <PenLine size={13} />} {writing === g.id ? "Writing… about 1 minute" : "Write supporting article"}
-                    </button>
-                    {q ? <Link href={`/seo/network?${q}`} className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-white/[0.06]"><Link2 size={13} /> Get a backlink</Link>
-                      : <span className="text-[11px] text-amber-300">Needs a Priority 1 and a page first.</span>}
-                  </div>
-                  {writeErr[g.id] && <div className="mt-2 text-xs text-rose-300">{writeErr[g.id]}</div>}
-                  {mine.length > 0 && (
-                    <ul className="mt-2 flex flex-col gap-1">
-                      {mine.map((a) => (
-                        <li key={a.id} className="flex items-center gap-2 text-xs">
-                          <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${a.status === "published" ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-300"}`}>{a.status === "published" ? "Published" : a.status === "approved" ? "Queued" : a.status === "drafted" ? "Draft" : "Not written"}</span>
-                          <Link href={`/seo/blog/content?open=${a.id}`} className="truncate text-slate-300 hover:text-cyan-300">{a.draft_title || a.keyword}</Link>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              );
-            })()}
             {!isClient && (
               <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.06] px-4 py-3 sm:px-5">
                 <select value={sel.kw} onChange={(e) => setPick((p) => ({ ...p, [g.id]: { ...sel, kw: e.target.value } }))} className="min-w-[220px] max-w-sm flex-1 rounded-lg border border-white/[0.12] bg-[#0b0e14] px-3 py-2 text-xs text-slate-300">

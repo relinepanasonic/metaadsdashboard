@@ -137,7 +137,6 @@ export default function Autopilot() {
   if (error) return <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-200">{error}</div>;
   if (!data) return <div className="p-6 text-xs text-slate-500">Loading…</div>;
 
-  const unused = site ? data.unusedKeywords[site.id] ?? 0 : 0;
 
   return (
     <div className="flex flex-col gap-5">
@@ -154,8 +153,8 @@ export default function Autopilot() {
       {/* Blog */}
       <section className="rounded-2xl border border-white/[0.08] bg-[#0e1420]/70 p-5">
         <div className="flex items-center gap-3">
-          <h2 className="text-sm font-black text-white">Daily blog post</h2>
-          <span className="text-[11px] text-slate-500">Takes the next keyword from the keyword list, writes it, and publishes it at 09:00 WIB.</span>
+          <h2 className="text-sm font-black text-white">Blog autopilot</h2>
+          <span className="text-[11px] text-slate-500">When on, it picks the group with the fewest articles, writes a supporting article, links it to the group&apos;s page and publishes it (09:00 WIB, about 2 a week). No approval step.</span>
           <span className="ml-auto flex items-center gap-2 text-[11px] text-slate-400">{blogOn ? "On" : "Off"}<Toggle on={blogOn} onChange={(v) => { setBlogOn(v); saveBlog(v); }} /></span>
         </div>
         {!site ? (
@@ -169,7 +168,7 @@ export default function Autopilot() {
               ) : (
                 <div className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs font-semibold text-slate-200">{site.label}</div>
               )}
-              <p className="mt-1.5 text-[11px] text-slate-500">{unused} unused keyword{unused === 1 ? "" : "s"} left in the list{unused === 0 && blogOn ? " — the autopilot will stop until you save more." : "."}</p>
+              <p className="mt-1.5 text-[11px] text-slate-500">Topics come from your keyword groups (Blog → Topics). A group needs a page before it can get articles.</p>
             </div>
             <div>
               <span className={labelCls}>Claude model</span>

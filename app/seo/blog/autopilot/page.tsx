@@ -1,5 +1,5 @@
-import Autopilot from "@/components/seo/Autopilot";
+import { redirect } from "next/navigation";
 
-export default function AutopilotPage() {
-  return <Autopilot />;
+export default function Page() {
+  redirect("/seo/blog/publish");
 }

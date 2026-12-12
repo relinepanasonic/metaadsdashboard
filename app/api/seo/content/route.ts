@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
     .from("saved_keywords")
     .select(isClient
       ? "id,keyword,volume,status,draft_title,published_url,published_at"
-      : "id,keyword,volume,status,draft_title,draft_slug,draft_meta,draft_excerpt,draft_html,draft_tag,published_url,published_at")
+      : "id,keyword,volume,source,status,draft_title,draft_slug,draft_meta,draft_excerpt,draft_html,draft_tag,published_url,published_at")
     .eq("site_id", siteId)
     .order("created_at", { ascending: false });
   if (isClient) query = query.eq("status", "published");

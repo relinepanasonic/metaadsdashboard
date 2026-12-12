@@ -1,5 +1,5 @@
-import BlogUploader from "@/components/seo/BlogUploader";
+import { redirect } from "next/navigation";
 
-export default function BlogUploaderPage() {
-  return <BlogUploader />;
+export default function Page() {
+  redirect("/seo/blog/publish");
 }

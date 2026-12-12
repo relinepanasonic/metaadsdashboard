@@ -66,7 +66,8 @@ export default function ContentPage() {
       .then((r) => r.json())
       .then((j) => {
         if (!j.ok) return;
-        setItems(j.items);
+        // Plain keywords are not articles: only topics and written articles belong here.
+        setItems((j.items as (Item & { source?: string })[]).filter((i) => i.status !== "idea" || i.source === "support"));
         const want = new URLSearchParams(window.location.search).get("open");
         if (want) setOpenId(want);
       })
@@ -186,10 +187,10 @@ export default function ContentPage() {
     return (
       <div className="glass-panel p-8 text-center">
         <Factory size={28} className="mx-auto mb-3 text-slate-600" />
-        <div className="text-sm font-semibold text-slate-300">{isClient ? `Nothing published yet — ${selectedSite?.label ?? ""}` : `No keywords to write about yet — ${selectedSite?.label ?? ""}`}</div>
+        <div className="text-sm font-semibold text-slate-300">{isClient ? `Nothing published yet — ${selectedSite?.label ?? ""}` : `No articles yet — ${selectedSite?.label ?? ""}`}</div>
         <div className="mt-1 text-xs text-slate-500">
           {isClient ? "Articles published for your website will appear here." : (
-            <>Choose keywords on the <Link href="/seo/keywords" className="text-cyan-300 hover:underline">Keywords</Link> screen. Each one becomes one blog post.</>
+            <>Go to <Link href="/seo/blog/topics" className="text-cyan-300 hover:underline">1. Topics</Link>, pick a group and write your first article.</>
           )}
         </div>
       </div>

@@ -9,6 +9,8 @@ import { FIRSTHAND_MARKER, isValidModelId, type ModelId } from "@/lib/seo/consta
 import { draftPost } from "./contentWriter";
 import { aiComplete, cleanPostText } from "./ai";
 import { publishSavedKeyword } from "./publishKeyword";
+import { writeSupport } from "./supportArticle";
+import { getHostedBlog } from "./clientBlog";
 import { cleanTopic } from "./threads";
 
 export interface AutopilotSetting {
@@ -64,9 +66,46 @@ export function sameTopic(a: string, b: string): boolean {
   return (shared === small && Math.max(A.length, B.length) <= small + 1) || shared / (A.length + B.length - shared) >= 0.6;
 }
 
+// Picks the group with the fewest supporting articles, writes one, publishes it. null = this site has no usable group.
+async function runGroupBlog(s: AutopilotSetting, opts: { preview?: boolean; now?: boolean }): Promise<RunResult | null> {
+  const [{ data: groups }, { data: site }, { data: made }] = await Promise.all([
+    db!.from("keyword_groups").select("id,name,target_url").eq("site_id", s.site_id!).not("target_url", "is", null).order("created_at", { ascending: true }),
+    db!.from("search_console_sites").select("publish_url,publish_secret,publish_cadence_per_week,label").eq("id", s.site_id!).maybeSingle(),
+    db!.from("saved_keywords").select("context,published_at").eq("site_id", s.site_id!).eq("source", "support"),
+  ]);
+  if (!groups?.length) return null;
+
+  if (!opts.preview) {
+    // Check there is somewhere to publish before spending money on writing.
+    const canPublish = Boolean(await getHostedBlog(s.site_id!)) || Boolean((site?.publish_url || process.env.BLOG_PUBLISH_URL) && (site?.publish_secret || process.env.BLOG_PUBLISH_SECRET));
+    if (!canPublish) return { ok: false, message: `"${site?.label ?? "This website"}" is not connected yet, so nothing was written. Connect it in Blog → Website.` };
+  }
+  if (!opts.preview && !opts.now) {
+    // The daily run keeps a slow, natural pace (2 a week unless the website says otherwise).
+    const perWeek = Number(site?.publish_cadence_per_week) || 2;
+    const last = Math.max(0, ...(made ?? []).map((m) => (m.published_at ? Date.parse(m.published_at as string) : 0)));
+    const gapDays = Math.floor(7 / perWeek);
+    if (last && Date.now() - last < gapDays * 86_400_000 - 3_600_000) return { ok: true, message: `Waiting: ${perWeek} article(s) a week, the last one went out less than ${gapDays} day(s) ago.` };
+  }
+
+  const count = (id: string) => (made ?? []).filter((m) => m.context === id).length;
+  const next = [...groups].sort((a, b) => count(a.id as string) - count(b.id as string))[0];
+  const model = s.model && isValidModelId(s.model) ? s.model : AUTOPILOT_BLOG_MODEL;
+  const { id, draft } = await writeSupport(next.id as string, { autopilot: true, model });
+  const words = plainWords(draft.bodyHtml);
+  if (words < MIN_WORDS || draft.bodyHtml.includes(FIRSTHAND_MARKER)) return { ok: false, message: `Drafted "${draft.title}" but not published: only ${words} words. Check it in Blog → Review.` };
+  if (opts.preview) return { ok: true, message: `Drafted "${draft.title}" for ${next.name}. Not published: see Blog → Review.` };
+  const { url } = await publishSavedKeyword(id, { trigger: "auto" });
+  return { ok: true, message: `Published "${draft.title}" for ${next.name} (${words} words).`, url };
+}
+
 // ---- blog -------------------------------------------------------------------------------------------
-export async function runBlog(s: AutopilotSetting, opts: { preview?: boolean } = {}): Promise<RunResult> {
+export async function runBlog(s: AutopilotSetting, opts: { preview?: boolean; now?: boolean } = {}): Promise<RunResult> {
   if (!db || !s.site_id) return { ok: false, message: "No website selected." };
+
+  // Sites with keyword groups: write supporting articles for the groups' pages.
+  const grouped = await runGroupBlog(s, opts);
+  if (grouped) return grouped;
 
   const [{ data: ideas }, { data: done }] = await Promise.all([
     db
@@ -229,7 +268,7 @@ export async function runThreads(s: AutopilotSetting, opts: { preview?: boolean;
 export async function runSetting(s: AutopilotSetting, opts: { preview?: boolean; now?: boolean } = {}): Promise<RunResult> {
   let result: RunResult;
   try {
-    result = s.kind === "blog" ? await runBlog(s, { preview: opts.preview }) : await runThreads(s, opts);
+    result = s.kind === "blog" ? await runBlog(s, opts) : await runThreads(s, opts);
   } catch (e) {
     result = { ok: false, message: e instanceof Error ? e.message : String(e) };
   }
