@@ -113,12 +113,14 @@ export default function BlogUploader() {
     setBusyId("");
     setMsg({ id: i.id, ok: Boolean(res.ok), text: res.ok ? `Live: ${res.url}` : res.error || "Upload failed" });
     load();
+    window.dispatchEvent(new Event("blog:changed"));
   }
 
   async function setCadence(n: number) {
     if (!site) return;
     setSite({ ...site, publish_cadence_per_week: n });
     await fetch(`/api/seo/gsc/sites/${site.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ publish_cadence_per_week: n }) });
+    window.dispatchEvent(new Event("blog:changed")); // the stage badge above follows the pace
   }
 
   async function runTest() {
