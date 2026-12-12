@@ -65,7 +65,10 @@ function cleanSlug(raw: string): string {
   return s.slice(0, 60).replace(/-[^-]*$/, "");
 }
 
-export async function draftPost(keyword: string, modelId: ModelId = DEFAULT_MODEL, opts: { autopilot?: boolean; blog?: HostedBlog | null } = {}): Promise<Draft> {
+// A supporting article: written for the client's own business, with one link to the page it supports.
+export interface SupportLink { url: string; anchor: string; brand: string; domain: string; about: string }
+
+export async function draftPost(keyword: string, modelId: ModelId = DEFAULT_MODEL, opts: { autopilot?: boolean; blog?: HostedBlog | null; support?: SupportLink | null } = {}): Promise<Draft> {
   const model = MODEL_OPTIONS.find((m) => m.id === modelId) ?? MODEL_OPTIONS[0];
 
   // Give Claude the live top 10 so it writes against what actually ranks today
@@ -83,10 +86,16 @@ export async function draftPost(keyword: string, modelId: ModelId = DEFAULT_MODE
     // SERP is context, not a requirement.
   }
 
+  const sup = opts.support;
+  let system = opts.blog ? clientSystemPrompt(opts.blog) : systemPrompt(Boolean(opts.autopilot));
+  // Without a hosted blog profile, a client's article must not be written as Profesor Toko.
+  if (sup && !opts.blog) system = system.replace(/^Kamu penulis konten untuk[^\n]*/, `Kamu penulis konten untuk bisnis "${sup.brand}" (${sup.domain}). ${sup.about}`);
+  const linkRule = sup ? `\n\nArtikel ini mendukung halaman ${sup.url}. Sisipkan TEPAT SATU tautan <a href="${sup.url}">${sup.anchor}</a> secara alami di bagian tengah artikel (tag <a> diperbolehkan untuk tautan ini saja). Jangan membuat tautan lain.` : "";
+
   const answer = await aiComplete({
     // A client with a hosted blog is written in that client's voice; everything else uses the Profesor Toko brief.
-    system: opts.blog ? clientSystemPrompt(opts.blog) : systemPrompt(Boolean(opts.autopilot)),
-    user: `Tulis satu artikel blog yang menargetkan kata kunci: "${keyword}".${serpContext}`,
+    system,
+    user: `Tulis satu artikel blog yang menargetkan kata kunci: "${keyword}".${serpContext}${linkRule}`,
     maxTokens: 16000,
     claudeModel: model.id,
     // An unattended run skips the thinking phase: thinking shares the token budget, and a long article plus thinking
@@ -114,6 +123,7 @@ export async function draftPost(keyword: string, modelId: ModelId = DEFAULT_MODE
   }
 
   draft.slug = cleanSlug(draft.slug);
+  if (sup && !draft.bodyHtml.includes(sup.url)) draft.bodyHtml += `\n<p>Lihat juga: <a href="${sup.url}">${sup.anchor}</a>.</p>`;
   if (opts.blog) {
     const cats = opts.blog.categories;
     if (!cats.some((c) => c.toLowerCase() === draft.tag.toLowerCase())) draft.tag = cats[0] ?? "Artikel";

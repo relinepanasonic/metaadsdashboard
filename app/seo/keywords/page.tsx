@@ -27,11 +27,12 @@ export default function KeywordsPage() {
   const [error, setError] = useState("");
   const [analyseList, setAnalyseList] = useState<string[]>([]);
   const [pages, setPages] = useState<string[]>([]);
+  const [articles, setArticles] = useState<Saved[]>([]);
 
   const loadKeywords = useCallback(async () => {
     if (!selected) { setKeywords([]); setLoading(false); return; }
     const j = await fetch(`/api/seo/keywords/saved?siteId=${selected}`, { cache: "no-store" }).then((r) => r.json()).catch(() => null);
-    if (j?.ok) { setKeywords(j.keywords); setNeedsMigration(Boolean(j.needsMigration)); setNeedsGroups(Boolean(j.needsGroups)); }
+    if (j?.ok) { setKeywords((j.keywords as Saved[]).filter((k) => k.source !== "support")); setArticles((j.keywords as Saved[]).filter((k) => k.source === "support")); setNeedsMigration(Boolean(j.needsMigration)); setNeedsGroups(Boolean(j.needsGroups)); }
     setLoading(false);
   }, [selected]);
 
@@ -167,7 +168,7 @@ export default function KeywordsPage() {
       {step === "analyse" && !isClient && <Analyse siteId={selected} onCreateGroups={createGroups} list={analyseList} setList={setAnalyseList} groups={groups} shortlistKeywords={shortlist.map((k) => k.keyword)} keywords={keywords} onAssign={assign} onNewGroup={async (name) => { await newGroup(name); await loadGroups(); }} onDeleteGroup={async (id) => { await api(`/api/seo/keyword-groups/${id}`, "DELETE"); await reload(); loadRanks(); }} />}
       {(step === "priorities" || isClient) && (
         <Priorities
-          groups={groups} pages={pages} keywords={keywords} ranks={ranks} loadingRanks={loadingRanks} isClient={isClient} needsGroups={needsGroups}
+          groups={groups} pages={pages} siteId={selected} articles={articles} onArticle={loadKeywords} keywords={keywords} ranks={ranks} loadingRanks={loadingRanks} isClient={isClient} needsGroups={needsGroups}
           onRefresh={loadRanks}
           onNewGroup={async (name) => { await newGroup(name); await loadGroups(); }}
           onGroupField={async (id, f) => { const r = await api(`/api/seo/keyword-groups/${id}`, "PATCH", f); if (!r.ok) setError(r.error || "Could not save."); await reload(); loadRanks(); }}

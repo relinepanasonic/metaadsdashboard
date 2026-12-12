@@ -64,7 +64,12 @@ export default function ContentPage() {
     setLoading(true);
     fetch(`/api/seo/content?siteId=${selected}`, { cache: "no-store" })
       .then((r) => r.json())
-      .then((j) => j.ok && setItems(j.items))
+      .then((j) => {
+        if (!j.ok) return;
+        setItems(j.items);
+        const want = new URLSearchParams(window.location.search).get("open");
+        if (want) setOpenId(want);
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [selected]);

@@ -145,6 +145,15 @@ export default function MediaNetwork() {
   const [warmingId, setWarmingId] = useState<string | null>(null); // site id or "__all__"
   const [togglingId, setTogglingId] = useState<string | null>(null);
 
+  // Arriving from a keyword group ("Get a backlink"): open Publish with the page, anchor and topic filled in.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const target = q.get("target");
+    if (!target) return;
+    setSubTab("publish"); setPubMode("ai"); setIncludeBacklink(true);
+    setTargetUrl(target); setAnchorText(q.get("anchor") ?? ""); setPubTopic(q.get("topic") ?? "");
+  }, []);
+
   // Backlink ledger filter + live verifier (defaults to active sidebar workspace)
   const [ledgerScope, setLedgerScope] = useState<"workspace" | "all">("workspace");
   const [verifying, setVerifying] = useState(false);

@@ -74,6 +74,7 @@ export async function runBlog(s: AutopilotSetting, opts: { preview?: boolean } =
       .select("id,keyword")
       .eq("site_id", s.site_id)
       .eq("status", "idea")
+      .is("group_id", null)
       .order("volume", { ascending: false, nullsFirst: false })
       .order("created_at", { ascending: true })
       .limit(200),

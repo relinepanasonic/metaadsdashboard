@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, Minus } from "lucide-react";
 
 export interface Saved {
   id: string; keyword: string; volume: number | null; difficulty: number | null; cpc_usd: number | null; position: number | null;
-  source: string; context: string | null; created_at: string; focus?: boolean; target_url?: string | null; group_id?: string | null; tier?: 1 | 2 | 3 | null;
+  source: string; status?: string; draft_title?: string | null; context: string | null; created_at: string; focus?: boolean; target_url?: string | null; group_id?: string | null; tier?: 1 | 2 | 3 | null;
 }
 export interface Group { id: string; name: string; target_url: string | null }
 export interface Point { date: string; position: number; impressions: number; clicks: number }

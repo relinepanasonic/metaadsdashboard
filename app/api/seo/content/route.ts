@@ -25,7 +25,13 @@ export async function GET(req: NextRequest) {
     .eq("site_id", siteId)
     .order("created_at", { ascending: false });
   if (isClient) query = query.eq("status", "published");
-  const { data, error } = await query;
+  let { data, error } = await query;
+  if (!isClient && !error) {
+    // Keywords that already belong to a page (a group) are not article ideas: writing them would compete with the page.
+    const { data: paged } = await db.from("saved_keywords").select("id").eq("site_id", siteId).eq("status", "idea").not("group_id", "is", null);
+    const hide = new Set((paged ?? []).map((r) => r.id as string));
+    data = ((data ?? []) as unknown as { id: string }[]).filter((r) => !hide.has(r.id)) as unknown as typeof data;
+  }
 
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true, items: data ?? [] });
