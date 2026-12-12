@@ -123,7 +123,7 @@ tag1, tag2, tag3, tag4`;
       system,
       user,
       maxTokens: 4000,
-      claudeModel: "claude-sonnet-5",
+      claudeModel: "claude-haiku-4-5-20251001",
     });
     provider = res.provider;
 
