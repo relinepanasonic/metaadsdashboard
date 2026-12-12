@@ -365,3 +365,37 @@ export async function fetchKeywordOverview(keywords: string[]): Promise<KeywordO
   // Keep every keyword that was asked for, even when Google has no data for it.
   return kws.map((k) => byKw.get(k.toLowerCase()) ?? { keyword: k, volume: 0, difficulty: 0, cpcUsd: 0, competition: 0, intent: null });
 }
+
+export interface MapsPlace {
+  rank: number;
+  name: string;
+  rating: number | null;
+  reviews: number;
+  category: string;
+  address: string;
+  domain: string;
+  url: string;
+}
+
+interface MapsResult {
+  items?: Array<{ type: string; rank_group?: number; title?: string; rating?: { value?: number; votes_count?: number } | null; category?: string; address?: string; domain?: string; url?: string }>;
+}
+
+// Google Maps results for a keyword, as seen from one point ("lat,lng").
+export async function fetchMapsPlaces(keyword: string, coordinate: string): Promise<MapsPlace[]> {
+  const results = await dfsPost<MapsResult>("/serp/google/maps/live/advanced", [
+    { keyword, location_coordinate: `${coordinate},13z`, language_code: LANGUAGE_CODE, depth: 20 },
+  ]);
+  return (results[0]?.items ?? [])
+    .filter((it) => it.type === "maps_search" && it.title)
+    .map((it, i) => ({
+      rank: it.rank_group ?? i + 1,
+      name: it.title as string,
+      rating: it.rating?.value ?? null,
+      reviews: it.rating?.votes_count ?? 0,
+      category: it.category ?? "",
+      address: it.address ?? "",
+      domain: (it.domain ?? "").replace(/^www\./, ""),
+      url: it.url ?? "",
+    }));
+}
