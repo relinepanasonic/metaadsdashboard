@@ -13,7 +13,7 @@ export const MODEL_OPTIONS = [
 ] as const;
 
 export type ModelId = (typeof MODEL_OPTIONS)[number]["id"];
-export const DEFAULT_MODEL: ModelId = "claude-opus-5";
+export const DEFAULT_MODEL: ModelId = "claude-haiku-4-5-20251001"; // cheapest; pick a bigger model per article if needed
 
 export function isValidModelId(id: string): id is ModelId {
   return MODEL_OPTIONS.some((m) => m.id === id);

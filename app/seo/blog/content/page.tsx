@@ -8,7 +8,7 @@ import { FIRSTHAND_MARKER, MODEL_OPTIONS, DEFAULT_MODEL, type ModelId } from "@/
 import { useSeoSite } from "@/components/seo/SeoSiteProvider";
 import CustomSelect from "@/components/CustomSelect";
 
-const MODEL_STORAGE_KEY = "seo:contentModel";
+const MODEL_STORAGE_KEY = "seo:contentModel-v2";
 
 const TAGS = ["Optimization", "Indonesia News", "Foreign Sellers", "Consumer Behavior", "Case Study"];
 

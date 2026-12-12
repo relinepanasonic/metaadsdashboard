@@ -173,7 +173,7 @@ export default function Autopilot() {
             </div>
             <div>
               <span className={labelCls}>Claude model</span>
-              <CustomSelect size="sm" value={blogModel} onChange={(v) => setBlogModel(v)} options={[{ value: "", label: "Sonnet 5 — balanced (default)" }, ...MODEL_OPTIONS.map((m) => ({ value: m.id, label: m.label }))]} />
+              <CustomSelect size="sm" value={blogModel} onChange={(v) => setBlogModel(v)} options={[{ value: "", label: "Haiku 4.5 — cheapest (default)" }, ...MODEL_OPTIONS.map((m) => ({ value: m.id, label: m.label }))]} />
             </div>
             <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
               <button onClick={() => saveBlog()} disabled={busy !== ""} className="rounded-lg bg-cyan-500/20 px-4 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500/30 disabled:opacity-50">{busy === "blog-save" ? "Saving…" : "Save"}</button>

@@ -37,7 +37,7 @@ export interface RunResult {
 
 const WIB_MS = 7 * 3600_000;
 const MIN_WORDS = 500;
-const AUTOPILOT_BLOG_MODEL: ModelId = "claude-sonnet-5"; // fits the cron's time limit; Opus can run long
+const AUTOPILOT_BLOG_MODEL: ModelId = "claude-haiku-4-5-20251001"; // cheapest, and fits the cron's time limit
 
 // Start of today (00:00) in WIB, as a UTC instant.
 function wibDayStart(now: Date): number {
