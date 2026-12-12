@@ -1,7 +1,8 @@
 "use client";
 
 import { Fragment, useMemo, useState } from "react";
-import { BarChart3, ChevronDown, ChevronRight, FileText, FolderPlus, Loader2, Plus, Sparkles, X } from "lucide-react";
+import { BarChart3, ChevronDown, ChevronRight, FileText, FolderPlus, Loader2, PenLine, Plus, Sparkles, Trash2, X } from "lucide-react";
+import PageBrief from "./PageBrief";
 import { formatNumber } from "@/lib/format";
 import { Difficulty, Empty, Group, Metric, Saved, SuggestedGroup, TIER_CLS, api, btnGhost, btnPrimary, inputCls, norm, shortUrl } from "./shared";
 
@@ -11,10 +12,11 @@ const verdict = (m: Metric) => (m.volume >= 100 && m.difficulty <= 30 ? { t: "Qu
 const savedToMetric = (k: Saved): Metric => ({ keyword: k.keyword, volume: k.volume ?? 0, difficulty: k.difficulty ?? 0, cpcUsd: k.cpc_usd ?? 0, intent: null });
 
 // STEP 3: exact numbers + Google top 10 for the keywords you chose, then put each keyword in ONE group (one group = one page).
-export default function Analyse({ siteId, list, setList, groups, keywords, onAssign, onNewGroup, onCreateGroups, shortlistKeywords }: {
+export default function Analyse({ siteId, list, setList, groups, keywords, onAssign, onNewGroup, onDeleteGroup, onCreateGroups, shortlistKeywords }: {
   siteId: string; list: string[]; setList: (k: string[]) => void; groups: Group[]; keywords: Saved[]; shortlistKeywords: string[];
   onAssign: (m: Metric, groupId: string | "new", tier: 1 | 2 | 3) => Promise<void>;
   onNewGroup: (name: string) => Promise<void>;
+  onDeleteGroup: (id: string) => Promise<void>;
   onCreateGroups: (gs: SuggestedGroup[]) => Promise<void>;
 }) {
   const [typed, setTyped] = useState("");
@@ -31,6 +33,7 @@ export default function Analyse({ siteId, list, setList, groups, keywords, onAss
   const [adding, setAdding] = useState("");          // group id whose "add keywords" picker is open
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [newName, setNewName] = useState<string | null>(null);
+  const [brief, setBrief] = useState<Group | null>(null);
 
   const add = (terms: string[]) => setList([...list, ...terms.filter((t) => !list.some((x) => norm(x) === norm(t)))]);
   const addTyped = () => { add(typed.split(/[\n,]/).map((t) => t.trim()).filter(Boolean)); setTyped(""); };
@@ -191,8 +194,16 @@ export default function Analyse({ siteId, list, setList, groups, keywords, onAss
                   <div className="flex items-center gap-2 px-1.5">
                     <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-100" title={g.name}>{g.name}</span>
                     <span className="text-[11px] text-slate-500">{ks.length} keyword{ks.length === 1 ? "" : "s"}</span>
+                    <button onClick={async () => { if (window.confirm(`Delete the group "${g.name}"? Its ${ks.length} keyword${ks.length === 1 ? "" : "s"} go back to the shortlist.`)) { setBusy(g.id); await onDeleteGroup(g.id); setBusy(""); } }} className="rounded p-1 text-slate-600 hover:bg-white/10 hover:text-rose-300" title="Delete this group"><Trash2 size={13} /></button>
                   </div>
-                  <div className="mb-2 px-1.5 text-[11px]">{g.target_url ? <span className="inline-flex items-center gap-1 text-emerald-300"><FileText size={11} />{shortUrl(g.target_url)}</span> : <span className="text-amber-300">New page needed</span>}</div>
+                  <div className="mb-2 flex items-center gap-2 px-1.5 text-[11px]">
+                    {g.target_url ? <span className="inline-flex items-center gap-1 text-emerald-300"><FileText size={11} />{shortUrl(g.target_url)}</span> : (
+                      <>
+                        <span className="text-amber-300">New page needed</span>
+                        {ks.length > 0 && <button onClick={() => setBrief(g)} className="ml-auto inline-flex items-center gap-1 rounded-md bg-violet-500/15 px-2 py-0.5 font-semibold text-violet-200 hover:bg-violet-500/25"><PenLine size={11} /> Write this page</button>}
+                      </>
+                    )}
+                  </div>
                   <div className="flex-1">
                     {ks.length === 0 && <div className="px-1.5 py-2 text-xs text-slate-600">Empty. Add keywords below.</div>}
                     {ks.map((k) => (
@@ -250,6 +261,8 @@ export default function Analyse({ siteId, list, setList, groups, keywords, onAss
           </div>
         </div>
       )}
+
+      {brief && <PageBrief group={brief} siteId={siteId} onClose={() => setBrief(null)} />}
 
       {/* 3. Analysed keywords */}
       {rows.length > 0 && (

@@ -164,7 +164,7 @@ export default function KeywordsPage() {
 
       {step === "competitors" && !isClient && <Competitors siteId={selected} inShortlist={inShortlist} onAdded={loadKeywords} goNext={() => setStep("shortlist")} />}
       {step === "shortlist" && !isClient && <Shortlist siteId={selected} items={allKeywords} groups={groups} onChanged={loadKeywords} onAnalyse={(k) => { setAnalyseList((p) => [...p, ...k.filter((x) => !p.some((y) => norm(y) === norm(x)))]); setStep("analyse"); }} goCompetitors={() => setStep("competitors")} />}
-      {step === "analyse" && !isClient && <Analyse siteId={selected} onCreateGroups={createGroups} list={analyseList} setList={setAnalyseList} groups={groups} shortlistKeywords={shortlist.map((k) => k.keyword)} keywords={keywords} onAssign={assign} onNewGroup={async (name) => { await newGroup(name); await loadGroups(); }} />}
+      {step === "analyse" && !isClient && <Analyse siteId={selected} onCreateGroups={createGroups} list={analyseList} setList={setAnalyseList} groups={groups} shortlistKeywords={shortlist.map((k) => k.keyword)} keywords={keywords} onAssign={assign} onNewGroup={async (name) => { await newGroup(name); await loadGroups(); }} onDeleteGroup={async (id) => { await api(`/api/seo/keyword-groups/${id}`, "DELETE"); await reload(); loadRanks(); }} />}
       {(step === "priorities" || isClient) && (
         <Priorities
           groups={groups} pages={pages} keywords={keywords} ranks={ranks} loadingRanks={loadingRanks} isClient={isClient} needsGroups={needsGroups}
