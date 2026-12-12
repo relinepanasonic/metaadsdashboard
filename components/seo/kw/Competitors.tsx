@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, Loader2, Plus, Search, X } from "lucide-react";
 import { formatNumber } from "@/lib/format";
 import { Difficulty, api, btnGhost, btnPrimary, inputCls, norm } from "./shared";
@@ -31,7 +31,10 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(0);
 
-  const aboutKey = `kw-about:${siteId}`, removedKey = `kw-removed:${siteId}`;
+  const aboutKey = `kw-about:${siteId}`, removedKey = `kw-removed:${siteId}`, resultsKey = `kw-results:${siteId}`;
+  const resRef = useRef<Record<string, Ranked[]>>({});
+  const stampRef = useRef<Record<string, number>>({});
+  const [stamps, setStamps] = useState<Record<string, number>>({});
   const [about, setAbout] = useState("");
   const [removed, setRemoved] = useState<Set<string>>(new Set());
   const [showRemoved, setShowRemoved] = useState(false);
@@ -41,8 +44,20 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
   useEffect(() => {
     try { setDomains(JSON.parse(localStorage.getItem(store) || "[]")); } catch { setDomains([]); }
     try { setAbout(localStorage.getItem(aboutKey) || ""); setRemoved(new Set(JSON.parse(localStorage.getItem(removedKey) || "[]"))); } catch { setRemoved(new Set()); }
-    setResults({}); setPicked(new Set()); setCleanMsg("");
-  }, [store, aboutKey, removedKey]);
+    try {
+      const saved = JSON.parse(localStorage.getItem(resultsKey) || "{}") as Record<string, { at: number; keywords: Ranked[] }>;
+      const r: Record<string, Ranked[]> = {}, s: Record<string, number> = {};
+      for (const [d, v] of Object.entries(saved)) { r[d] = v.keywords; s[d] = v.at; }
+      resRef.current = r; stampRef.current = s; setResults(r); setStamps(s);
+    } catch { resRef.current = {}; stampRef.current = {}; setResults({}); setStamps({}); }
+    setPicked(new Set()); setCleanMsg("");
+  }, [store, aboutKey, removedKey, resultsKey]);
+  // Keep every competitor lookup (with its date) so it is still here after a refresh.
+  function saveResults() {
+    const out: Record<string, { at: number; keywords: Ranked[] }> = {};
+    for (const [d, k] of Object.entries(resRef.current)) out[d] = { at: stampRef.current[d] ?? Date.now(), keywords: k };
+    try { localStorage.setItem(resultsKey, JSON.stringify(out)); } catch {}
+  }
   const saveRemoved = (s: Set<string>) => { setRemoved(s); try { localStorage.setItem(removedKey, JSON.stringify([...s])); } catch {} };
   const saveAbout = (v: string) => { setAbout(v); try { localStorage.setItem(aboutKey, v); } catch {} };
 
@@ -75,8 +90,8 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
     setInput("");
   }
 
-  async function run() {
-    const todo = domains.filter((d) => !results[d]);
+  async function run(force = false) {
+    const todo = domains.filter((d) => force || !results[d]);
     setErrors({});
     let i = 0;
     const worker = async () => {
@@ -85,7 +100,10 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
         setBusy((b) => [...b, d]);
         const r = await api<{ keywords: Ranked[] }>(`/api/seo/research/ranked-keywords?domain=${encodeURIComponent(d)}&limit=${limit}`, "GET");
         setBusy((b) => b.filter((x) => x !== d));
-        if (r.ok) setResults((p) => ({ ...p, [d]: r.keywords })); else setErrors((p) => ({ ...p, [d]: r.error || "Failed" }));
+        if (r.ok) {
+          resRef.current = { ...resRef.current, [d]: r.keywords }; stampRef.current = { ...stampRef.current, [d]: Date.now() };
+          setResults(resRef.current); setStamps(stampRef.current); saveResults();
+        } else setErrors((p) => ({ ...p, [d]: r.error || "Failed" }));
       }
     };
     await Promise.all([worker(), worker()]);
@@ -136,6 +154,8 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
   }
 
   const loaded = Object.keys(results).length;
+  const oldest = Math.max(0, ...Object.keys(results).map((d) => Math.floor((Date.now() - (stamps[d] ?? Date.now())) / 86400000)));
+  const ageLabel = (days: number) => (days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`);
 
   return (
     <div className="flex flex-col gap-4">
@@ -151,33 +171,19 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
             {domains.map((d) => (
               <span key={d} className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.04] py-1 pl-3 pr-1.5 text-xs text-slate-200">
                 {busy.includes(d) ? <Loader2 size={11} className="animate-spin text-cyan-300" /> : results[d] ? <Check size={11} className="text-emerald-400" /> : null}
-                {d}{results[d] && <span className="text-slate-500">· {results[d].length}</span>}
+                {d}{results[d] && <span className="text-slate-500">· {results[d].length} · {ageLabel(Math.floor((Date.now() - (stamps[d] ?? Date.now())) / 86400000))}</span>}
                 {errors[d] && <span className="text-rose-300" title={errors[d]}>· failed</span>}
-                <button onClick={() => { persist(domains.filter((x) => x !== d)); setResults((p) => { const n = { ...p }; delete n[d]; return n; }); }} className="rounded-full p-0.5 text-slate-500 hover:bg-white/10 hover:text-slate-200"><X size={11} /></button>
+                <button onClick={() => { persist(domains.filter((x) => x !== d)); const n = { ...resRef.current }; delete n[d]; resRef.current = n; setResults(n); saveResults(); }} className="rounded-full p-0.5 text-slate-500 hover:bg-white/10 hover:text-slate-200"><X size={11} /></button>
               </span>
             ))}
           </div>
         )}
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button onClick={run} disabled={busy.length > 0 || domains.every((d) => results[d])} className={btnPrimary}>
-            {busy.length > 0 ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />} Get keywords from {domains.filter((d) => !results[d]).length || domains.length || ""} competitor{domains.length === 1 ? "" : "s"}
-          </button>
-          <label className="flex items-center gap-2 text-[11px] text-slate-400">Keywords per competitor
-            <select value={limit} onChange={(e) => setLimit(Number(e.target.value))} className="rounded-md border border-white/[0.12] bg-[#0b0e14] px-2 py-1 text-xs text-slate-200">{[50, 100, 200].map((n) => <option key={n} value={n}>{n}</option>)}</select>
-          </label>
-          <span className="text-[11px] text-slate-600">Each competitor is one paid DataForSEO lookup (about 1 to 2 US cents).</span>
-        </div>
-        {Object.entries(errors).map(([d, e]) => <div key={d} className="mt-2 text-xs text-rose-300">{d}: {e}</div>)}
-      </div>
-
-      {loaded > 0 && (
-        <div className="glass-panel p-4 sm:p-5">
-          <div className="mb-4 rounded-lg border border-white/[0.08] bg-white/[0.02] p-3">
-            <div className="mb-1 text-xs font-semibold text-slate-200">Remove keywords that do not fit your website</div>
-            <p className="mb-2 text-[11px] text-slate-500">Competitors often rank for unrelated things. Say what this website sells and the AI removes everything else. You can also remove single rows with the X.</p>
+          <div className="mt-4 rounded-lg border border-white/[0.08] bg-white/[0.02] p-3">
+            <div className="mb-1 text-xs font-semibold text-slate-200">Describe your website (used to remove unrelated keywords)</div>
+            <p className="mb-2 text-[11px] text-slate-500">Competitors often rank for unrelated things. Say what this website sells, then use "Remove unrelated" once the keywords are loaded. You can also remove single rows with the X.</p>
             <div className="flex flex-wrap items-center gap-2">
               <input value={about} onChange={(e) => saveAbout(e.target.value)} placeholder="e.g. We sell Panasonic water heaters and home appliances in Indonesia" className={`${inputCls} min-w-[260px] flex-1`} />
-              <button onClick={cleanUp} disabled={cleaning || !about.trim()} className={btnPrimary}>{cleaning ? <Loader2 size={13} className="animate-spin" /> : <X size={13} />} Remove unrelated</button>
+              <button onClick={cleanUp} disabled={cleaning || !about.trim() || loaded === 0} className={btnPrimary}>{cleaning ? <Loader2 size={13} className="animate-spin" /> : <X size={13} />} Remove unrelated</button>
             </div>
             {cleanMsg && <div className="mt-2 text-[11px] text-emerald-300">{cleanMsg}</div>}
             {removed.size > 0 && (
@@ -188,6 +194,26 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
               </div>
             )}
           </div>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <button onClick={() => run()} disabled={busy.length > 0 || domains.every((d) => results[d])} className={btnPrimary}>
+            {busy.length > 0 ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />} Get keywords from {domains.filter((d) => !results[d]).length || domains.length || ""} competitor{domains.length === 1 ? "" : "s"}
+          </button>
+          <label className="flex items-center gap-2 text-[11px] text-slate-400">Keywords per competitor
+            <select value={limit} onChange={(e) => setLimit(Number(e.target.value))} className="rounded-md border border-white/[0.12] bg-[#0b0e14] px-2 py-1 text-xs text-slate-200">{[50, 100, 200].map((n) => <option key={n} value={n}>{n}</option>)}</select>
+          </label>
+          <span className="text-[11px] text-slate-600">Each competitor is one paid DataForSEO lookup (about 1 to 2 US cents).</span>
+        </div>
+        {loaded > 0 && (
+          <div className={`mt-3 flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2 text-[11px] ${oldest > 30 ? "border-amber-400/30 bg-amber-500/[0.06] text-amber-200" : "border-white/[0.08] text-slate-400"}`}>
+            <span>Last researched: <b>{ageLabel(oldest)}</b> (saved, still here after a refresh).{oldest > 30 && " This is getting old: the market may have changed, so consider updating."}</span>
+            <button onClick={() => run(true)} disabled={busy.length > 0} className="ml-auto font-semibold text-cyan-300 hover:underline disabled:opacity-50">Update all (new lookup)</button>
+          </div>
+        )}
+        {Object.entries(errors).map(([d, e]) => <div key={d} className="mt-2 text-xs text-rose-300">{d}: {e}</div>)}
+      </div>
+
+      {loaded > 0 && (
+        <div className="glass-panel p-4 sm:p-5">
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <div className="text-sm font-semibold text-slate-100">{rows.length.toLocaleString()} keywords <span className="font-normal text-slate-500">from {loaded} competitor{loaded === 1 ? "" : "s"}</span></div>
             <div className="relative ml-auto w-full sm:w-56">
