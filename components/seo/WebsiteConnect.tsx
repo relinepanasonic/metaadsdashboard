@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useSeoSite } from "./SeoSiteProvider";
 import { AlertTriangle, Check, CheckCircle2, Copy, ExternalLink, Eye, EyeOff, KeyRound, Loader2, Plug, Rocket, XCircle } from "lucide-react";
 import CustomSelect from "@/components/CustomSelect";
 import { genericSitePrompt, profesorSitePrompt } from "@/lib/seo/websitePrompts";
@@ -402,9 +403,13 @@ function AddSubsite({ roots, onAdded }: { roots: Site[]; onAdded: () => void }) 
 }
 
 export default function WebsiteConnect() {
-  const [sites, setSites] = useState<Site[]>([]);
+  const [allSites, setSites] = useState<Site[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // Only the websites of the workspace picked in the sidebar.
+  const { sitesForSelectedBrand } = useSeoSite();
+  const mine = new Set(sitesForSelectedBrand.map((x) => x.id));
+  const sites = allSites.filter((x) => mine.has(x.id));
 
   const load = useCallback(async () => {
     const j = await fetch("/api/seo/gsc/sites", { cache: "no-store" }).then((r) => r.json()).catch(() => ({ ok: false, error: "Network error" }));
@@ -426,7 +431,7 @@ export default function WebsiteConnect() {
         <b className="text-slate-200">How publishing works.</b> You write and approve a post in <b className="text-slate-200">Blog Engine → Content Engine</b>, and watch each upload in <b className="text-slate-200">Blog Uploader</b>. This app then sends it to the website&apos;s own publish endpoint, which puts it on the site in the site&apos;s own design. Each website needs that endpoint once, plus a shared secret so only this app can publish. <b className="text-slate-200">Test connection</b> checks all of it without publishing anything.
       </div>
       {sites.length === 0 ? (
-        <div className="glass-panel p-8 text-center text-xs text-slate-500">No websites yet. Add one in Manage Websites first.</div>
+        <div className="glass-panel p-8 text-center text-xs text-slate-500">No website for this workspace yet. Add one in Setup → Websites.</div>
       ) : (
         <>
           {/* each main site, followed by its sub-websites */}
