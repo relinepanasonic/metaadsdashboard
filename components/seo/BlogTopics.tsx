@@ -72,9 +72,13 @@ export default function BlogTopics() {
     );
   }
 
+  // Biggest search demand first, so the top card is the one worth working on.
+  const volume = (id: string) => rows.filter((r) => r.group_id === id).reduce((sum, r) => sum + (r.volume ?? 0), 0);
+  const byVolume = [...groups].sort((a, b) => volume(b.id) - volume(a.id));
+
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      {groups.map((g) => {
+      {byVolume.map((g, rank) => {
         const p1 = rows.find((r) => r.group_id === g.id && r.tier === 1);
         const mine = rows.filter((r) => r.source === "support" && r.context === g.id);
         const published = mine.filter((a) => a.status === "published").length;
@@ -84,9 +88,11 @@ export default function BlogTopics() {
           <div key={g.id} className="glass-panel flex flex-col gap-3 p-4">
             <div>
               <div className="flex items-center gap-2">
+                <span className="shrink-0 rounded-md bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-bold text-cyan-300" title="Order by search volume">#{rank + 1}</span>
                 <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-100">{g.name}</span>
                 <span className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${mine.length ? "bg-white/[0.07] text-slate-300" : "bg-amber-500/15 text-amber-300"}`}>{mine.length ? `${published} published · ${mine.length - published} waiting` : "No articles yet"}</span>
               </div>
+              <div className="mt-2 text-xs text-slate-400"><b className="text-lg font-black text-slate-100">{volume(g.id).toLocaleString("en-US")}</b> searches / month <span className="text-slate-600">· all keywords in this group</span></div>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 text-[11px] text-slate-500">
                 {p1 && <span>Priority 1: <b className="text-amber-200">{p1.keyword}</b></span>}
                 {g.target_url ? <span className="inline-flex items-center gap-1 text-emerald-300"><FileText size={11} />{shortUrl(g.target_url)}</span>
