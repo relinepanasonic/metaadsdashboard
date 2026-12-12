@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Bot, CheckCircle2, Loader2, Play, Eye, XCircle } from "lucide-react";
+import { CheckCircle2, Loader2, Play, Eye, XCircle } from "lucide-react";
 import CustomSelect from "@/components/CustomSelect";
 import { MODEL_OPTIONS } from "@/lib/seo/constants";
 import { useSeoSite } from "./SeoSiteProvider";
@@ -67,7 +67,6 @@ export default function Autopilot() {
   }, []);
   useEffect(load, [load]);
 
-  const brandName = brands.find((b) => b.id === selectedBrand)?.name ?? "this workspace";
   const site = sitesForSelectedBrand.find((s) => s.id === selected) ?? sitesForSelectedBrand[0] ?? null;
   const accounts = useMemo(() => (data?.threadsAccounts ?? []).filter((a) => a.clientId === selectedBrand), [data, selectedBrand]);
   const topics = useMemo(() => (data?.topics ?? []).filter((t) => t.clientId === selectedBrand), [data, selectedBrand]);
@@ -140,13 +139,8 @@ export default function Autopilot() {
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.02] px-4 py-3 text-xs">
-        <Bot size={16} className="text-cyan-300" />
-        <span className="font-semibold text-slate-200">AI writer</span>
-        <span className={data.ai.claude ? "text-emerald-300" : "text-rose-300"}>● Claude {data.ai.claude ? "ready (default)" : "key missing"}</span>
-        <span className={data.ai.qwen ? "text-emerald-300" : "text-slate-500"}>● Qwen {data.ai.qwen ? "ready (used when Claude is unavailable)" : "not set — add OPENROUTER_API_KEY in Vercel to enable the fallback"}</span>
-        <span className="ml-auto text-slate-500">Workspace: <b className="text-slate-300">{brandName}</b></span>
-      </div>
+      {/* Only speak up about the AI writer when it cannot write. */}
+      {!data.ai.claude && !data.ai.qwen && <div className="rounded-lg bg-rose-500/10 px-3 py-2 text-xs text-rose-300">No AI key is set, so nothing can be written. Add ANTHROPIC_API_KEY in Vercel.</div>}
 
       {note && <div className={`rounded-lg px-3 py-2 text-xs ${note.ok ? "bg-emerald-500/10 text-emerald-300" : "bg-rose-500/10 text-rose-300"}`}>{note.text}</div>}
 
