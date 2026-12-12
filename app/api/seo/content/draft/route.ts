@@ -3,7 +3,7 @@ import { db } from "@/lib/supabase/db";
 import { getCurrentUser } from "@/lib/auth/currentUser";
 import { draftPost } from "@/lib/services/contentWriter";
 import { getHostedBlog } from "@/lib/services/clientBlog";
-import { isValidModelId, DEFAULT_MODEL } from "@/lib/seo/constants";
+import { DEFAULT_MODEL } from "@/lib/seo/constants";
 
 export const maxDuration = 300;
 
@@ -13,9 +13,8 @@ export async function POST(req: NextRequest) {
   if (!me || me.role === "client") return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
   if (!db) return NextResponse.json({ ok: false, error: "Supabase not configured" }, { status: 500 });
 
-  const { id, model } = (await req.json()) as { id?: string; model?: string };
+  const { id } = (await req.json()) as { id?: string };
   if (!id) return NextResponse.json({ ok: false, error: "Missing keyword id" }, { status: 400 });
-  const modelId = model && isValidModelId(model) ? model : DEFAULT_MODEL;
 
   const { data: row, error: readErr } = await db
     .from("saved_keywords")
@@ -39,7 +38,7 @@ export async function POST(req: NextRequest) {
       ]);
       support = { url: row.target_url as string, anchor: (p1?.[0]?.keyword as string) ?? (site?.label as string) ?? "di sini", brand: (site?.label as string) ?? "", domain: (site?.domain as string) ?? "", about: "" };
     }
-    const draft = await draftPost(row.keyword, modelId, { blog, support });
+    const draft = await draftPost(row.keyword, DEFAULT_MODEL, { blog, support });
 
     const { error: writeErr } = await db
       .from("saved_keywords")

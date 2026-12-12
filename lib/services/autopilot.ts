@@ -5,7 +5,7 @@
 //            the chosen time (18:00 WIB by default). Make's check-in then publishes it, as for any scheduled post.
 
 import { db } from "@/lib/supabase/db";
-import { FIRSTHAND_MARKER, isValidModelId, type ModelId } from "@/lib/seo/constants";
+import { FIRSTHAND_MARKER, type ModelId } from "@/lib/seo/constants";
 import { draftPost } from "./contentWriter";
 import { aiComplete, cleanPostText } from "./ai";
 import { publishSavedKeyword } from "./publishKeyword";
@@ -90,7 +90,7 @@ async function runGroupBlog(s: AutopilotSetting, opts: { preview?: boolean; now?
 
   const count = (id: string) => (made ?? []).filter((m) => m.context === id).length;
   const next = [...groups].sort((a, b) => count(a.id as string) - count(b.id as string))[0];
-  const model = s.model && isValidModelId(s.model) ? s.model : AUTOPILOT_BLOG_MODEL;
+  const model = AUTOPILOT_BLOG_MODEL;
   const { id, draft } = await writeSupport(next.id as string, { autopilot: true, model });
   const words = plainWords(draft.bodyHtml);
   if (words < MIN_WORDS || draft.bodyHtml.includes(FIRSTHAND_MARKER)) return { ok: false, message: `Drafted "${draft.title}" but not published: only ${words} words. Check it in Blog → Review.` };
@@ -125,7 +125,7 @@ export async function runBlog(s: AutopilotSetting, opts: { preview?: boolean; no
   const skipped = ideas.slice(0, next ? ideas.indexOf(next) : ideas.length).map((k) => k.keyword);
   if (!next) return { ok: false, message: `Every unused keyword repeats an article that already exists (${skipped.slice(0, 5).join(", ")}…). Add new topics in Research → Keywords.` };
 
-  const model = s.model && isValidModelId(s.model) ? s.model : AUTOPILOT_BLOG_MODEL;
+  const model = AUTOPILOT_BLOG_MODEL;
   const draft = await draftPost(next.keyword, model, { autopilot: true });
   const by =
     (draft.provider === "qwen" ? ` (written by Qwen because Claude was unavailable: ${draft.fellBackBecause ?? "error"})` : "") +

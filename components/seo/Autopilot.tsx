@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Loader2, Play, Eye, XCircle } from "lucide-react";
 import CustomSelect from "@/components/CustomSelect";
-import { MODEL_OPTIONS } from "@/lib/seo/constants";
 import { useSeoSite } from "./SeoSiteProvider";
 
 interface Setting {
@@ -74,11 +73,9 @@ export default function Autopilot() {
   // ---- blog form ----
   const blogSaved = data?.settings.find((s) => s.key === `blog:${site?.id}`);
   const [blogOn, setBlogOn] = useState(false);
-  const [blogModel, setBlogModel] = useState("");
   useEffect(() => {
     setBlogOn(Boolean(blogSaved?.enabled));
-    setBlogModel(blogSaved?.model ?? "");
-  }, [blogSaved?.key, blogSaved?.enabled, blogSaved?.model]);
+  }, [blogSaved?.key, blogSaved?.enabled]);
 
   // ---- Threads form ----
   const [handle, setHandle] = useState("");
@@ -118,7 +115,7 @@ export default function Autopilot() {
     return res.ok as boolean;
   }
 
-  const saveBlog = (on = blogOn) => site && save({ kind: "blog", siteId: site.id, clientId: selectedBrand, enabled: on, model: blogModel || null }, "blog-save");
+  const saveBlog = (on = blogOn) => site && save({ kind: "blog", siteId: site.id, clientId: selectedBrand, enabled: on, model: null }, "blog-save");
   const saveThreads = (on = thOn) => save({ kind: "threads", clientId: selectedBrand, handle, enabled: on, timeWib: time, topic, samples, instructions }, "th-save");
 
   async function act(key: string, action: "preview" | "run", label: string) {
@@ -164,10 +161,6 @@ export default function Autopilot() {
               )}
               <p className="mt-1.5 text-[11px] text-slate-500">Topics come from your keyword groups (Blog → Topics). A group needs a page before it can get articles.</p>
             </div>
-            <div>
-              <span className={labelCls}>Claude model</span>
-              <CustomSelect size="sm" value={blogModel} onChange={(v) => setBlogModel(v)} options={[{ value: "", label: "Haiku 4.5 — cheapest (default)" }, ...MODEL_OPTIONS.map((m) => ({ value: m.id, label: m.label }))]} />
-            </div>
             <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
               <button onClick={() => saveBlog()} disabled={busy !== ""} className="rounded-lg bg-cyan-500/20 px-4 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500/30 disabled:opacity-50">{busy === "blog-save" ? "Saving…" : "Save"}</button>
               <button onClick={() => act(`blog:${site.id}`, "preview", "blog-prev")} disabled={busy !== "" || !blogSaved} className="inline-flex items-center gap-1.5 rounded-lg bg-white/[0.06] px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/[0.1] disabled:opacity-40"><Eye size={13} />{busy === "blog-prev" ? "Writing… (1–3 min)" : "Write a draft only"}</button>
@@ -176,7 +169,7 @@ export default function Autopilot() {
             </div>
             <div className="sm:col-span-2"><LastRun s={blogSaved} /></div>
             <p className="sm:col-span-2 rounded-lg bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-200">
-              Autopilot posts are published without the “Dari Pengalaman Kami” section, because nobody is there to fill in real experience and the AI must not invent it. Posts are checked for length (at least 500 words) first; one that fails is kept as a draft in Content Engine.
+              Autopilot posts are published without the “Dari Pengalaman Kami” section, because nobody is there to fill in real experience and the AI must not invent it. Posts are checked for length (at least 500 words) first; one that fails is kept as a draft in Blog → Review.
             </p>
           </div>
         )}
