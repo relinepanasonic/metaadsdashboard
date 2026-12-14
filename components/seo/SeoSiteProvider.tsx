@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useWorkspace } from "@/components/WorkspaceProvider";
+import { usePathname } from "next/navigation";
 
 export interface SeoSite {
   id: string;
@@ -83,17 +84,19 @@ export default function SeoSiteProvider({ children, isClient = false, clientName
     try { window.localStorage.setItem("seo:viewAll", v ? "1" : "0"); } catch { /* best-effort only */ }
   }
 
+  // Only the first load shows "Loading"; later refreshes swap the list quietly.
   const load = useCallback(() => {
-    setLoading(true);
     fetch("/api/seo/gsc/sites", { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => setSites(j.ok ? j.sites : []))
       .finally(() => setLoading(false));
   }, []);
 
+  // Refresh on every tab change, so a website connected a moment ago is never shown as "not connected".
+  const pathname = usePathname();
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, pathname]);
 
   const brands = useMemo<Brand[]>(
     () => ws.workspaces.map((c) => ({ id: c.id, name: c.name, sites: sites.filter((s) => s.client_id === c.id) })),

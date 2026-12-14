@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ExternalLink, Copy, Check, Loader2, ShieldCheck, ShieldAlert, ShieldQuestion, ShieldOff,
-  RotateCcw, Trash2, ChevronRight, Info, KeyRound, Plus, Send, Pencil, Building2, CalendarClock,
-  FolderTree, CornerDownRight,
+  RotateCcw, Trash2, ChevronRight, Info, KeyRound, Plus, Building2,   FolderTree, CornerDownRight,
 } from "lucide-react";
+import { useSeoSite } from "./SeoSiteProvider";
 import CustomSelect from "@/components/CustomSelect";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import AddWebsiteWizard from "./AddWebsiteWizard";
@@ -99,10 +99,6 @@ export default function ConnectSearchConsole({ serviceAccountEmail }: { serviceA
   const [connectError, setConnectError] = useState<string | null>(null);
   const [retesting, setRetesting] = useState<string | null>(null);
 
-  const [publishTarget, setPublishTarget] = useState<string | null>(null); // site id currently editing publish target
-  const [publishUrl, setPublishUrl] = useState("");
-  const [publishSecret, setPublishSecret] = useState("");
-  const [savingPublish, setSavingPublish] = useState(false);
 
   const [brandEditFor, setBrandEditFor] = useState<string | null>(null);
   const [savingBrand, setSavingBrand] = useState(false);
@@ -112,6 +108,8 @@ export default function ConnectSearchConsole({ serviceAccountEmail }: { serviceA
   const [subsiteLabel, setSubsiteLabel] = useState("");
   const [addingSubsite, setAddingSubsite] = useState(false);
   const [subsiteError, setSubsiteError] = useState<string | null>(null);
+
+  const { reload: refreshHeader } = useSeoSite();
 
   const load = useCallback(() => {
     setLoading(true);
@@ -123,10 +121,11 @@ export default function ConnectSearchConsole({ serviceAccountEmail }: { serviceA
       .then(([statusJson, sitesJson, clientsJson]) => {
         if (statusJson.ok) setConfigured(statusJson.configured);
         if (sitesJson.ok) setSites(sitesJson.sites);
+        refreshHeader(); // the header and switcher keep their own copy of this list
         if (clientsJson.ok) setClients(clientsJson.clients);
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [refreshHeader]);
 
   useEffect(() => {
     load();
@@ -215,28 +214,6 @@ export default function ConnectSearchConsole({ serviceAccountEmail }: { serviceA
     load();
   }
 
-  function openPublishEdit(site: SiteRow) {
-    setPublishTarget(site.id);
-    setPublishUrl(site.publish_url ?? "");
-    setPublishSecret(site.publish_secret ?? "");
-  }
-
-  async function savePublishTarget() {
-    if (!publishTarget) return;
-    setSavingPublish(true);
-    try {
-      await fetch(`/api/seo/gsc/sites/${publishTarget}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ publish_url: publishUrl, publish_secret: publishSecret }),
-      });
-      setPublishTarget(null);
-      load();
-    } finally {
-      setSavingPublish(false);
-    }
-  }
-
   function openSubsiteForm(parentId: string) {
     setSubsiteParent(parentId);
     setSubsitePath("");
@@ -263,15 +240,6 @@ export default function ConnectSearchConsole({ serviceAccountEmail }: { serviceA
     } finally {
       setAddingSubsite(false);
     }
-  }
-
-  async function setCadence(id: string, perWeek: number) {
-    setSites((prev) => prev.map((s) => (s.id === id ? { ...s, publish_cadence_per_week: perWeek } : s)));
-    await fetch(`/api/seo/gsc/sites/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ publish_cadence_per_week: perWeek }),
-    });
   }
 
   const shownTop = sites.filter((s) => !s.parent_site_id && (showAll || !ws.workspaceId || s.client_id === ws.workspaceId));
@@ -468,27 +436,6 @@ export default function ConnectSearchConsole({ serviceAccountEmail }: { serviceA
                         </button>
                       )}
                       <button
-                        onClick={() => openPublishEdit(s)}
-                        className="flex items-center gap-1 rounded-md bg-white/[0.05] px-2 py-1 text-[11px] text-slate-300 hover:bg-white/[0.1]"
-                      >
-                        <Send size={11} /> Publish target
-                      </button>
-                      <div className="flex items-center gap-1 rounded-md bg-white/[0.05] px-2 py-1 text-[11px] text-slate-300" title="Posts per week auto-published from the approved queue">
-                        <CalendarClock size={11} className={s.publish_cadence_per_week > 0 ? "text-emerald-400" : "text-slate-500"} />
-                        <select
-                          value={s.publish_cadence_per_week}
-                          onChange={(e) => setCadence(s.id, Number(e.target.value))}
-                          className="bg-transparent text-[11px] text-slate-300 focus:outline-none"
-                        >
-                          <option value={0}>Auto-publish off</option>
-                          <option value={1}>1/week</option>
-                          <option value={2}>2/week</option>
-                          <option value={3}>3/week</option>
-                          <option value={5}>5/week</option>
-                          <option value={7}>Daily</option>
-                        </select>
-                      </div>
-                      <button
                         onClick={() => remove(s.id, s.label)}
                         className="flex items-center gap-1 rounded-md bg-rose-500/10 px-2 py-1 text-[11px] text-rose-300 hover:bg-rose-500/20"
                       >
@@ -579,40 +526,6 @@ export default function ConnectSearchConsole({ serviceAccountEmail }: { serviceA
                     </div>
                   )}
 
-                  {publishTarget === s.id && (
-                    <div className="border-t border-white/[0.06] p-3">
-                      <p className="mb-2 text-[11px] text-slate-400">
-                        Where the Blog Engine sends finished posts for this site — the URL of that site&apos;s blog-automation <code className="rounded bg-white/[0.06] px-1">/api/publish</code> endpoint and its shared secret.
-                      </p>
-                      <div className="flex flex-col gap-2">
-                        <input
-                          value={publishUrl}
-                          onChange={(e) => setPublishUrl(e.target.value)}
-                          placeholder="https://your-blog-automation.vercel.app/api/publish"
-                          className="w-full rounded-lg border border-white/[0.12] bg-[#0b0e14] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-cyan-500/50 focus:outline-none"
-                        />
-                        <input
-                          value={publishSecret}
-                          onChange={(e) => setPublishSecret(e.target.value)}
-                          type="password"
-                          placeholder="PUBLISH_SECRET"
-                          className="w-full rounded-lg border border-white/[0.12] bg-[#0b0e14] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-cyan-500/50 focus:outline-none"
-                        />
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={savePublishTarget}
-                            disabled={savingPublish}
-                            className="flex items-center gap-1.5 rounded-lg bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50"
-                          >
-                            {savingPublish ? <Loader2 size={13} className="animate-spin" /> : <Pencil size={13} />} Save
-                          </button>
-                          <button onClick={() => setPublishTarget(null)} className="rounded-lg bg-white/[0.05] px-3 py-2 text-xs text-slate-400 hover:bg-white/[0.1]">
-                            Cancel
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  )}
                 </div>
               );
             })}
