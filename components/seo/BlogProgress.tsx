@@ -15,9 +15,9 @@ interface Article {
 }
 
 const STAGES = [
-  { n: 1, name: "Warming up", pace: "2 a week", icon: Sprout, color: "#fbbf24" },
-  { n: 2, name: "Building", pace: "3 a week", icon: Flame, color: "#fb923c" },
-  { n: 3, name: "Full speed", pace: "5 a week", icon: Rocket, color: "#34d399" },
+  { n: 1, name: "Warming up", pace: "2 a week", perWeek: 2, icon: Sprout, color: "#fbbf24" },
+  { n: 2, name: "Building", pace: "3 a week", perWeek: 3, icon: Flame, color: "#fb923c" },
+  { n: 3, name: "Full speed", pace: "5 a week", perWeek: 5, icon: Rocket, color: "#34d399" },
 ];
 
 const INDEX_LABEL: Record<string, { text: string; cls: string }> = {
@@ -60,6 +60,14 @@ export default function BlogProgress() {
     return () => window.removeEventListener("blog:changed", load);
   }, [load, selected]);
 
+  // Clicking a stage sets the publishing pace.
+  async function setPace(n: number) {
+    setCadence(n);
+    const j = await fetch(`/api/seo/gsc/sites/${selected}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ publish_cadence_per_week: n }) }).then((r) => r.json()).catch(() => ({ ok: false, error: "Network error" }));
+    if (!j.ok) setError(j.error || "Could not save the pace.");
+    window.dispatchEvent(new Event("blog:changed"));
+  }
+
   async function checkIndex() {
     setChecking(true);
     setError("");
@@ -82,7 +90,7 @@ export default function BlogProgress() {
   const indexed = checked.filter((a) => states[a.id] === "indexed").length;
   const healthy = checked.length >= 5 && indexed / checked.length >= 0.7;
 
-  let advice = "Pick a pace in the “Auto-upload” box below to start.";
+  let advice = "Click “Warming up” to start. Then switch Blog autopilot on below.";
   if (stage === 3) advice = "Top pace. Check the index once a month and slow down if many are not indexed.";
   else if (stage > 0) {
     const need = stage * 30;
@@ -106,15 +114,18 @@ export default function BlogProgress() {
           </div>
           <div className="flex gap-2">
             {STAGES.map((s) => (
-              <div key={s.n} className="w-24 rounded-xl p-2 text-center" style={{ background: s.n === stage ? `${s.color}22` : "rgba(255,255,255,0.03)", opacity: s.n <= stage ? 1 : 0.45 }}>
+              <button key={s.n} type="button" onClick={() => setPace(s.perWeek)} title={`Publish ${s.pace}`} className="w-24 rounded-xl p-2 text-center transition hover:bg-white/[0.08]" style={{ background: s.n === stage ? `${s.color}22` : "rgba(255,255,255,0.04)", boxShadow: `inset 0 0 0 1px ${s.n === stage ? s.color : "rgba(255,255,255,0.1)"}` }}>
                 <s.icon size={14} className="mx-auto" style={{ color: s.color }} />
                 <div className="mt-1 text-[11px] font-bold text-slate-200">{s.name}</div>
                 <div className="text-[10px] text-slate-500">{s.pace}</div>
-              </div>
+              </button>
             ))}
           </div>
         </div>
-        <p className="mt-3 text-xs text-slate-300">{advice}</p>
+        <p className="mt-3 text-xs text-slate-300">
+          {advice}
+          {stage > 0 && <button type="button" onClick={() => setPace(0)} className="ml-2 text-[11px] font-semibold text-slate-500 hover:text-slate-300">Pause schedule</button>}
+        </p>
       </div>
 
       <div className="glass-panel p-5">

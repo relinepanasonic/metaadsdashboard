@@ -94,6 +94,8 @@ export default function BlogUploader() {
     setLoading(true);
     setTest(null);
     load();
+    window.addEventListener("blog:changed", load); // the stage buttons above can change the pace
+    return () => window.removeEventListener("blog:changed", load);
   }, [load]);
 
   const needsExperience = (_i: Item) => false; // the experience placeholder is gone: nothing to fill in
