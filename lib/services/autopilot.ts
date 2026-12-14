@@ -12,6 +12,7 @@ import { publishSavedKeyword } from "./publishKeyword";
 import { writeSupport } from "./supportArticle";
 import { getHostedBlog } from "./clientBlog";
 import { cleanTopic } from "./threads";
+import { advanceStage } from "./autoStage";
 
 export interface AutopilotSetting {
   key: string;
@@ -298,6 +299,8 @@ export async function runAllAutopilots(): Promise<{ key: string; ok: boolean; me
   // Threads first: it is quick, and the blog can take minutes.
   const ordered = ((data ?? []) as AutopilotSetting[]).sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "threads" ? -1 : 1));
   for (const s of ordered) {
+    // Raise the pace first when its time has come, unless a stage was picked by hand.
+    if (s.kind === "blog" && s.site_id && s.topic !== "manual") await advanceStage(s.site_id).catch(() => {});
     out.push({ key: s.key, ...(await runSetting(s)) });
   }
   return out;

@@ -5,9 +5,9 @@ import Link from "next/link";
 import { Flame, Loader2, PauseCircle, Rocket, Sprout } from "lucide-react";
 import { useSeoSite } from "@/components/seo/SeoSiteProvider";
 
-interface Item { id: string; keyword: string; status: string; draft_title: string | null }
+interface Item { id: string; keyword: string; status: string; draft_title: string | null; published_at?: string | null }
 interface Site { id: string; domain: string; publish_url: string | null; publish_secret: string | null; publish_cadence_per_week: number }
-interface Setting { key: string; enabled: boolean; last_run_at: string | null; last_status: string | null; last_message: string | null }
+interface Setting { key: string; enabled: boolean; topic: string | null; last_run_at: string | null; last_status: string | null; last_message: string | null }
 
 const STAGES = [
   { n: 1, name: "Warming up", perWeek: 2, when: "Month 1", icon: Sprout, color: "#fbbf24" },
@@ -15,6 +15,7 @@ const STAGES = [
   { n: 3, name: "Full speed", perWeek: 5, when: "Month 3 on", icon: Rocket, color: "#34d399" },
 ];
 
+const date = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short" });
 const api = (url: string, method = "GET", body?: unknown) =>
   fetch(url, { method, cache: "no-store", ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}) })
     .then((r) => r.json())
@@ -52,12 +53,14 @@ export default function BlogPublish() {
   const on = Boolean(setting?.enabled);
   const connected = Boolean(site?.publish_url && site?.publish_secret);
 
-  // One switch drives both parts: the writer, and the weekly pace.
-  async function apply(enabled: boolean, perWeek: number) {
+  const auto = setting?.topic !== "manual";
+
+  // One switch drives both parts: the writer, and the weekly pace. "manual" keeps a hand-picked stage.
+  async function apply(enabled: boolean, perWeek: number, manual = !auto) {
     setBusy("switch");
     setNote(null);
     const [a, b] = await Promise.all([
-      api("/api/autopilot", "PUT", { kind: "blog", siteId: selected, clientId: selectedBrand, enabled, model: null }),
+      api("/api/autopilot", "PUT", { kind: "blog", siteId: selected, clientId: selectedBrand, enabled, model: null, topic: manual ? "manual" : "auto" }),
       api(`/api/seo/gsc/sites/${selected}`, "PATCH", { publish_cadence_per_week: perWeek }),
     ]);
     if (!a.ok || !b.ok) setNote({ ok: false, text: a.error || b.error || "Could not save." });
@@ -82,6 +85,20 @@ export default function BlogPublish() {
     setBusy("");
   }
 
+  async function scheduleAll() {
+    setBusy("all");
+    setNote(null);
+    for (const d of items.filter((i) => i.status === "drafted")) {
+      const res = await api("/api/seo/content/approve", "POST", { id: d.id });
+      if (!res.ok) {
+        setNote({ ok: false, text: res.error || "Could not schedule." });
+        break;
+      }
+    }
+    await load();
+    setBusy("");
+  }
+
   async function publish(i: Item) {
     if (!window.confirm(`Publish "${i.draft_title || i.keyword}" now? It goes live immediately.`)) return;
     setBusy(i.id);
@@ -101,6 +118,17 @@ export default function BlogPublish() {
   const queue = items.filter((i) => i.status === "approved");
   const drafts = items.filter((i) => i.status === "drafted");
   const waiting = [...queue, ...drafts];
+
+  const firstPublished = Math.min(...items.filter((i) => i.published_at).map((i) => Date.parse(i.published_at!)));
+  const nextStage = STAGES.find((s) => s.perWeek > (cadence || 2));
+  const nextAt = Number.isFinite(firstPublished) && nextStage ? firstPublished + (nextStage.n === 2 ? 30 : 60) * 86_400_000 : null;
+  let stageNote = "You picked this speed yourself. It stays until you change it.";
+  if (auto) {
+    if (!nextStage) stageNote = "Automatic: you are at the top speed.";
+    else if (!nextAt) stageNote = `Automatic: moves to ${nextStage.name} 30 days after your first article, if Google is indexing your articles.`;
+    else if (nextAt > Date.now()) stageNote = `Automatic: moves to ${nextStage.name} from ${date(new Date(nextAt).toISOString())}, if 7 in 10 recent articles are indexed.`;
+    else stageNote = `Automatic: ready for ${nextStage.name} as soon as 7 in 10 recent articles are indexed by Google.`;
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -129,12 +157,19 @@ export default function BlogPublish() {
             {STAGES.map((s) => {
               const active = s.n === stage.n;
               return (
-                <button key={s.n} type="button" onClick={() => apply(true, s.perWeek)} disabled={busy !== ""} className="rounded-xl p-3 text-left transition hover:bg-white/[0.08]" style={{ background: active ? `${s.color}22` : "rgba(255,255,255,0.03)", boxShadow: `inset 0 0 0 1px ${active ? s.color : "rgba(255,255,255,0.08)"}` }}>
+                <button key={s.n} type="button" onClick={() => apply(true, s.perWeek, true)} disabled={busy !== ""} className="rounded-xl p-3 text-left transition hover:bg-white/[0.08]" style={{ background: active ? `${s.color}22` : "rgba(255,255,255,0.03)", boxShadow: `inset 0 0 0 1px ${active ? s.color : "rgba(255,255,255,0.08)"}` }}>
                   <div className="flex items-center gap-1.5 text-xs font-bold text-slate-100"><s.icon size={13} style={{ color: s.color }} /> {s.name}</div>
                   <div className="mt-0.5 text-[11px] text-slate-500">{s.perWeek} a week · {s.when}</div>
                 </button>
               );
             })}
+          </div>
+        )}
+        {on && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+            <span className={`rounded-full px-2 py-0.5 font-bold ${auto ? "bg-emerald-500/15 text-emerald-300" : "bg-white/[0.07] text-slate-300"}`}>{auto ? "Auto" : "Manual"}</span>
+            <span>{stageNote}</span>
+            {!auto && <button type="button" onClick={() => apply(true, cadence || 2, false)} disabled={busy !== ""} className="font-semibold text-cyan-300 hover:underline">Back to automatic</button>}
           </div>
         )}
         {setting?.last_run_at && setting.last_status !== "ok" && <div className="mt-3 text-[11px] text-rose-300">Last run had a problem: {setting.last_message}</div>}
@@ -143,7 +178,14 @@ export default function BlogPublish() {
       {/* Waiting */}
       {waiting.length > 0 && (
         <div className="glass-panel p-5">
-          <div className="mb-2 text-sm font-semibold text-slate-100">Ready to publish <span className="text-slate-500">({waiting.length})</span></div>
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <div className="text-sm font-semibold text-slate-100">Ready to publish <span className="text-slate-500">({waiting.length})</span></div>
+            {drafts.length > 0 && (
+              <button onClick={scheduleAll} disabled={busy !== ""} className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-cyan-500/15 px-3 py-1.5 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/25 disabled:opacity-40">
+                {busy === "all" && <Loader2 size={12} className="animate-spin" />} Schedule all
+              </button>
+            )}
+          </div>
           <div className="flex flex-col divide-y divide-white/[0.05]">
             {waiting.map((i) => (
               <div key={i.id} className="flex items-center gap-3 py-2.5 text-xs">
