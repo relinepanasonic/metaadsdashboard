@@ -91,6 +91,12 @@ async function runGroupBlog(s: AutopilotSetting, opts: { preview?: boolean; now?
     if (last && Date.now() - last < gapDays * 86_400_000 - 3_600_000) return { ok: true, message: `Waiting: ${perWeek} article(s) a week, the last one went out less than ${gapDays} day(s) ago.` };
   }
 
+  // Articles you approved are waiting for their turn: let them go out first.
+  if (!opts.preview && !opts.now && Number(site?.publish_cadence_per_week) > 0) {
+    const { count: approved } = await db!.from("saved_keywords").select("id", { count: "exact", head: true }).eq("site_id", s.site_id!).eq("status", "approved");
+    if (approved) return { ok: true, message: `Waiting: ${approved} approved article(s) go out first.` };
+  }
+
   const count = (id: string) => (made ?? []).filter((m) => m.context === id).length;
   const next = [...groups].sort((a, b) => count(a.id as string) - count(b.id as string))[0];
   const model = AUTOPILOT_BLOG_MODEL;

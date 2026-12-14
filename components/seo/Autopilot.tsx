@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Loader2, Play, Eye, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronDown, Play, Eye, XCircle } from "lucide-react";
 import CustomSelect from "@/components/CustomSelect";
 import { useSeoSite } from "./SeoSiteProvider";
 
@@ -52,7 +52,7 @@ function LastRun({ s }: { s: Setting | undefined }) {
 }
 
 export default function Autopilot() {
-  const { sitesForSelectedBrand, selected, setSelected, selectedBrand, brands } = useSeoSite();
+  const { selectedBrand } = useSeoSite();
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -66,16 +66,8 @@ export default function Autopilot() {
   }, []);
   useEffect(load, [load]);
 
-  const site = sitesForSelectedBrand.find((s) => s.id === selected) ?? sitesForSelectedBrand[0] ?? null;
   const accounts = useMemo(() => (data?.threadsAccounts ?? []).filter((a) => a.clientId === selectedBrand), [data, selectedBrand]);
   const topics = useMemo(() => (data?.topics ?? []).filter((t) => t.clientId === selectedBrand), [data, selectedBrand]);
-
-  // ---- blog form ----
-  const blogSaved = data?.settings.find((s) => s.key === `blog:${site?.id}`);
-  const [blogOn, setBlogOn] = useState(false);
-  useEffect(() => {
-    setBlogOn(Boolean(blogSaved?.enabled));
-  }, [blogSaved?.key, blogSaved?.enabled]);
 
   // ---- Threads form ----
   const [handle, setHandle] = useState("");
@@ -115,11 +107,10 @@ export default function Autopilot() {
     return res.ok as boolean;
   }
 
-  const saveBlog = (on = blogOn) => site && save({ kind: "blog", siteId: site.id, clientId: selectedBrand, enabled: on, model: null }, "blog-save");
   const saveThreads = (on = thOn) => save({ kind: "threads", clientId: selectedBrand, handle, enabled: on, timeWib: time, topic, samples, instructions }, "th-save");
 
   async function act(key: string, action: "preview" | "run", label: string) {
-    if (action === "run" && !window.confirm(key.startsWith("blog") ? "Write and PUBLISH one blog post now?" : "Schedule one Threads post to go out in about 2 minutes?")) return;
+    if (action === "run" && !window.confirm("Schedule one Threads post to go out in about 2 minutes?")) return;
     setBusy(label);
     setNote(null);
     setPreview("");
@@ -141,44 +132,13 @@ export default function Autopilot() {
 
       {note && <div className={`rounded-lg px-3 py-2 text-xs ${note.ok ? "bg-emerald-500/10 text-emerald-300" : "bg-rose-500/10 text-rose-300"}`}>{note.text}</div>}
 
-      {/* Blog */}
-      <section className="rounded-2xl border border-white/[0.08] bg-[#0e1420]/70 p-5">
-        <div className="flex items-center gap-3">
-          <h2 className="text-sm font-black text-white">Blog autopilot</h2>
-          <span className="text-[11px] text-slate-500">When on, it picks the group with the fewest articles, writes a supporting article, links it to the group&apos;s page and publishes it (09:00 WIB, about 2 a week). No approval step.</span>
-          <span className="ml-auto flex items-center gap-2 text-[11px] text-slate-400">{blogOn ? "On" : "Off"}<Toggle on={blogOn} onChange={(v) => { setBlogOn(v); saveBlog(v); }} /></span>
-        </div>
-        {!site ? (
-          <p className="mt-3 text-xs text-amber-300">This workspace has no website yet — add one under Manage Websites.</p>
-        ) : (
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <div>
-              <span className={labelCls}>Website</span>
-              {sitesForSelectedBrand.length > 1 ? (
-                <CustomSelect size="sm" value={site.id} onChange={setSelected} options={sitesForSelectedBrand.map((s) => ({ value: s.id, label: s.label }))} />
-              ) : (
-                <div className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-xs font-semibold text-slate-200">{site.label}</div>
-              )}
-              <p className="mt-1.5 text-[11px] text-slate-500">Topics come from your keyword groups (Blog → Topics). A group needs a page before it can get articles.</p>
-            </div>
-            <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
-              <button onClick={() => saveBlog()} disabled={busy !== ""} className="rounded-lg bg-cyan-500/20 px-4 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500/30 disabled:opacity-50">{busy === "blog-save" ? "Saving…" : "Save"}</button>
-              <button onClick={() => act(`blog:${site.id}`, "preview", "blog-prev")} disabled={busy !== "" || !blogSaved} className="inline-flex items-center gap-1.5 rounded-lg bg-white/[0.06] px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/[0.1] disabled:opacity-40"><Eye size={13} />{busy === "blog-prev" ? "Writing… (1–3 min)" : "Write a draft only"}</button>
-              <button onClick={() => act(`blog:${site.id}`, "run", "blog-run")} disabled={busy !== "" || !blogSaved} className="inline-flex items-center gap-1.5 rounded-lg bg-white/[0.06] px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/[0.1] disabled:opacity-40"><Play size={13} />{busy === "blog-run" ? "Publishing… (1–3 min)" : "Write & publish now"}</button>
-              {busy.startsWith("blog") && <Loader2 size={14} className="animate-spin text-slate-500" />}
-            </div>
-            <div className="sm:col-span-2"><LastRun s={blogSaved} /></div>
-            <p className="sm:col-span-2 rounded-lg bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-200">
-              Autopilot writes and publishes on its own, with no review. Each article is checked for length (at least 500 words); one that fails is kept as a draft in Blog → Review.
-            </p>
-          </div>
-        )}
-      </section>
-
       {/* Threads */}
-      <section className="rounded-2xl border border-white/[0.08] bg-[#0e1420]/70 p-5">
-        <div className="flex items-center gap-3">
-          <h2 className="text-sm font-black text-white">Daily Threads post</h2>
+      <details className="group glass-panel p-4">
+        <summary className="flex cursor-pointer list-none items-center gap-2 text-xs font-semibold text-slate-400">
+          <ChevronDown size={14} className="transition-transform group-open:rotate-180" /> Daily Threads post (social media)
+          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${thOn ? "bg-emerald-500/15 text-emerald-300" : "bg-white/[0.07] text-slate-500"}`}>{thOn ? "On" : "Off"}</span>
+        </summary>
+        <div className="mt-4 flex items-center gap-3">
           <span className="text-[11px] text-slate-500">Writes one post in the style of your samples and schedules it for the time below.</span>
           <span className="ml-auto flex items-center gap-2 text-[11px] text-slate-400">{thOn ? "On" : "Off"}<Toggle on={thOn} onChange={(v) => { setThOn(v); if (handle) saveThreads(v); }} /></span>
         </div>
@@ -225,7 +185,7 @@ export default function Autopilot() {
             <div className="sm:col-span-4"><LastRun s={thSaved} /></div>
           </div>
         )}
-      </section>
+      </details>
     </div>
   );
 }

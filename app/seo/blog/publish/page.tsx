@@ -1,14 +1,12 @@
 import Autopilot from "@/components/seo/Autopilot";
-import BlogProgress from "@/components/seo/BlogProgress";
-import BlogUploader from "@/components/seo/BlogUploader";
+import BlogPublish from "@/components/seo/BlogPublish";
 
-// Step 3: which stage the blog is at and how each article does, then the autopilot switch and the queue.
+// Step 3: publishing for the blog, with the Threads autopilot folded away underneath.
 export default function BlogPublishPage() {
   return (
-    <div className="flex flex-col gap-5">
-      <BlogProgress />
+    <div className="flex flex-col gap-4">
+      <BlogPublish />
       <Autopilot />
-      <BlogUploader />
     </div>
   );
 }
