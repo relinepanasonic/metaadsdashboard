@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { BarChart3, Check, Globe2, ListChecks, Swords, Trophy } from "lucide-react";
 import { useSeoSite } from "@/components/seo/SeoSiteProvider";
+import CopyFromSite from "@/components/seo/kw/CopyFromSite";
 import Competitors from "@/components/seo/kw/Competitors";
 import Shortlist from "@/components/seo/kw/Shortlist";
 import Analyse from "@/components/seo/kw/Analyse";
@@ -158,6 +159,8 @@ export default function KeywordsPage() {
           })}
         </ol>
       )}
+
+      {!isClient && selected && <CopyFromSite key={selected} siteId={selected} />}
 
       {needsMigration && !isClient && <div className="rounded-lg bg-amber-500/10 p-3 text-xs text-amber-200">Run <b>migration 0041_focus_keywords.sql</b> in the Supabase SQL Editor first, then 0044.</div>}
       {error && <div className="rounded-lg bg-rose-500/10 p-3 text-xs text-rose-300">{error}</div>}
