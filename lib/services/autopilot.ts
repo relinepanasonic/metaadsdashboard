@@ -102,8 +102,8 @@ async function runGroupBlog(s: AutopilotSetting, opts: { preview?: boolean; now?
   const model = AUTOPILOT_BLOG_MODEL;
   const { id, draft } = await writeSupport(next.id as string, { autopilot: true, model });
   const words = plainWords(draft.bodyHtml);
-  if (words < MIN_WORDS || draft.bodyHtml.includes(FIRSTHAND_MARKER)) return { ok: false, message: `Drafted "${draft.title}" but not published: only ${words} words. Check it in Blog → Review.` };
-  if (opts.preview) return { ok: true, message: `Drafted "${draft.title}" for ${next.name}. Not published: see Blog → Review.` };
+  if (words < MIN_WORDS || draft.bodyHtml.includes(FIRSTHAND_MARKER)) return { ok: false, message: `Drafted "${draft.title}" but not published: only ${words} words. Check it in Blog → Publish.` };
+  if (opts.preview) return { ok: true, message: `Drafted "${draft.title}" for ${next.name}. Not published: see Blog → Publish.` };
   const { url } = await publishSavedKeyword(id, { trigger: "auto" });
   return { ok: true, message: `Published "${draft.title}" for ${next.name} (${words} words).`, url };
 }

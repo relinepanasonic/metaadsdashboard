@@ -2,15 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Factory, Lightbulb, Link2, Send } from "lucide-react";
+import { History, Lightbulb, Link2, Newspaper, Send } from "lucide-react";
 import { useSeoSite } from "./SeoSiteProvider";
 
-// Blog = three weekly steps (Topics -> Review -> Publish) plus a one-time website setup.
-// Clients only see the articles.
+// Blog = Topics -> Publish -> Blog Log, plus a one-time website setup. Clients only see the articles.
+// The article editor (/seo/blog/content) is opened with "Read"; staff no longer have a tab for it.
 const STEPS = [
   { href: "/seo/blog/topics", label: "1. Topics", icon: Lightbulb, staffOnly: true },
-  { href: "/seo/blog/content", label: "2. Review", icon: Factory, staffOnly: false },
-  { href: "/seo/blog/publish", label: "3. Publish", icon: Send, staffOnly: true },
+  { href: "/seo/blog/content", label: "Articles", icon: Newspaper, staffOnly: false, clientOnly: true },
+  { href: "/seo/blog/publish", label: "2. Publish", icon: Send, staffOnly: true },
+  { href: "/seo/blog/log", label: "3. Blog Log", icon: History, staffOnly: true },
 ];
 const SETUP = [
   { href: "/seo/blog/connection", label: "On your domain (site.com/blog)" },
@@ -25,7 +26,7 @@ export default function BlogSubTabs() {
   return (
     <>
       <div className="mb-5 flex flex-wrap items-center gap-6 border-b border-white/[0.07]">
-        {STEPS.filter((t) => !(isClient && t.staffOnly)).map((t) => {
+        {STEPS.filter((t) => (isClient ? !t.staffOnly : !t.clientOnly)).map((t) => {
           const active = pathname === t.href;
           const Icon = t.icon;
           return (
