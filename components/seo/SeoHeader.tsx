@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { Search, Building2, CheckCircle2, AlertCircle, Globe2, Plug } from "lucide-react";
 import { useSeoSite } from "./SeoSiteProvider";
-import CustomSelect from "@/components/CustomSelect";
+import { usePathname } from "next/navigation";
 
 // Shows the SEO #1 title + live connection status pills for the active workspace's website
 // so you can see at a glance what is connected and jump straight to fix anything missing.
 export default function SeoHeader() {
-  const { loading, isClient, clientName, selectedSite, sitesForSelectedBrand, selected, setSelected } = useSeoSite();
+  const { loading, isClient, clientName, selectedSite, sitesForSelectedBrand, viewAll } = useSeoSite();
+  const together = usePathname() === "/seo" && viewAll; // the combined Overview is not about one website
 
   const gscOk = selectedSite?.status === "connected";
   const blogOk = Boolean(selectedSite?.publish_url && selectedSite?.publish_secret);
@@ -30,7 +31,7 @@ export default function SeoHeader() {
           {!loading && selectedSite && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-slate-300">
               <Globe2 size={11} className="text-cyan-400" />
-              {selectedSite.domain}
+              {together ? `${sitesForSelectedBrand.length} websites` : selectedSite.domain}
             </span>
           )}
         </div>
@@ -44,11 +45,8 @@ export default function SeoHeader() {
         </div>
       )}
 
-      {!loading && !isClient && (
+      {!loading && !isClient && !together && (
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          {sitesForSelectedBrand.length > 1 && (
-            <CustomSelect size="sm" className="min-w-[190px]" value={selected} onChange={setSelected} options={sitesForSelectedBrand.map((x) => ({ value: x.id, label: x.label }))} />
-          )}
           {/* Quick status pills — click to jump straight to setup if not connected */}
           {selectedSite ? (
             <>

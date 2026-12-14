@@ -33,6 +33,8 @@ interface SeoSiteCtx {
   selected: string;
   setSelected: (id: string) => void;
   selectedSite: SeoSite | null;
+  viewAll: boolean; // Overview shows every website of the workspace together
+  setViewAll: (v: boolean) => void;
   loading: boolean;
   reload: () => void;
   isClient: boolean; // a Client user: one brand, read-only
@@ -48,6 +50,8 @@ const Ctx = createContext<SeoSiteCtx>({
   selected: "",
   setSelected: () => {},
   selectedSite: null,
+  viewAll: false,
+  setViewAll: () => {},
   loading: true,
   reload: () => {},
   isClient: false,
@@ -72,6 +76,12 @@ export default function SeoSiteProvider({ children, isClient = false, clientName
   const [sites, setSites] = useState<SeoSite[]>([]);
   const [selected, setSelectedState] = useState("");
   const [loading, setLoading] = useState(true);
+  const [allChosen, setAllChosen] = useState(true);
+  useEffect(() => { setAllChosen(window.localStorage.getItem("seo:viewAll") !== "0"); }, []);
+  function setViewAll(v: boolean) {
+    setAllChosen(v);
+    try { window.localStorage.setItem("seo:viewAll", v ? "1" : "0"); } catch { /* best-effort only */ }
+  }
 
   const load = useCallback(() => {
     setLoading(true);
@@ -128,6 +138,8 @@ export default function SeoSiteProvider({ children, isClient = false, clientName
         selected,
         setSelected,
         selectedSite,
+        viewAll: allChosen && sitesForSelectedBrand.filter((s) => !s.parent_site_id).length > 1,
+        setViewAll,
         loading: loading || ws.loading,
         reload: load,
         isClient,

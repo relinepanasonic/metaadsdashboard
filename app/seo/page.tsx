@@ -10,6 +10,7 @@ import IndexingHealth from "@/components/seo/IndexingHealth";
 import MonthlyTrendChart, { type MonthlyRow } from "@/components/seo/MonthlyTrendChart";
 import SeoInsights from "@/components/seo/SeoInsights";
 import { useSeoSite } from "@/components/seo/SeoSiteProvider";
+import AllSitesOverview from "@/components/seo/AllSitesOverview";
 import { formatNumber, formatPct } from "@/lib/format";
 
 interface DailyRow {
@@ -33,12 +34,13 @@ function monthLabel(ym: string): string {
 }
 
 export default function SeoDashboardPage() {
-  const { sitesForSelectedBrand, selectedSite, loading: loadingSites, isClient } = useSeoSite();
+  const { sitesForSelectedBrand, selectedSite, loading: loadingSites, isClient, viewAll } = useSeoSite();
   const gscSites = useMemo(() => sitesForSelectedBrand.filter((s) => s.status === "connected"), [sitesForSelectedBrand]);
   const activeSite = useMemo(() => {
-    if (selectedSite && gscSites.some((s) => s.id === selectedSite.id)) return selectedSite;
+    // Never show another website's numbers under the one you picked.
+    if (selectedSite && sitesForSelectedBrand.some((s) => s.id === selectedSite.id)) return gscSites.find((s) => s.id === selectedSite.id) ?? null;
     return gscSites[0] ?? null;
-  }, [gscSites, selectedSite]);
+  }, [gscSites, selectedSite, sitesForSelectedBrand]);
   const selected = activeSite?.id ?? "";
   const [data, setData] = useState<AnalyticsResponse | null>(null);
   const [loadingData, setLoadingData] = useState(false);
@@ -67,7 +69,7 @@ export default function SeoDashboardPage() {
       .finally(() => setLoadingData(false));
   }, [selected]);
 
-  const isLive = gscSites.length > 0;
+  const isLive = Boolean(activeSite);
 
   const monthOptions = useMemo(
     () => (data?.monthly ?? []).map((m) => ({ value: m.month, label: monthLabel(m.month) })),
@@ -102,6 +104,8 @@ export default function SeoDashboardPage() {
 
   // No made-up numbers: a workspace with no connected website shows what to do next, never another
   // workspace's data and never demo figures.
+  if (viewAll && !loadingSites) return <AllSitesOverview sites={sitesForSelectedBrand} />;
+
   if (!isLive) {
     if (loadingSites) return <div className="glass-panel p-8 text-center text-xs text-slate-500">Loading…</div>;
     if (isClient) {
