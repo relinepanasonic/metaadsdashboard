@@ -11,6 +11,8 @@ interface Row { keyword: string; volume: number; difficulty: number; best: numbe
 type SortKey = "volume" | "difficulty" | "by";
 
 const MIN_VOLUMES = [0, 50, 100, 500, 1000, 5000];
+// Big platforms that rank for everything but are not a competitor you can learn from.
+const PLATFORMS = /(^|\.)(shopee|tokopedia|lazada|blibli|bukalapak|tiktok|google|youtube|facebook|instagram|wikipedia|detik|kompas|liputan6|kumparan|tribunnews|cnbcindonesia|cnnindonesia|merdeka|idntimes|grid|brainly|quora|pinterest|olx|jd|zalora|alibaba|amazon|play\.google|apple|medium|wordpress|blogspot)\./;
 const bare = (s: string) => s.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
 
 // STEP 1: enter several competitors -> one merged list of what they rank for, highest volume first.
@@ -26,6 +28,10 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
   const [found, setFound] = useState<{ domain: string; shared: number; keywords: number; traffic: number; from: string[] }[]>([]);
   const [finding, setFinding] = useState(false);
   const [findMsg, setFindMsg] = useState("");
+  const [hidePlatforms, setHidePlatforms] = useState(true);
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  useEffect(() => { try { setDismissed(JSON.parse(localStorage.getItem(`kw-dismissed:${siteId}`) || "[]")); } catch { setDismissed([]); } setFound([]); }, [siteId]);
+  const dismiss = (d: string) => { const n = [...dismissed, d]; setDismissed(n); try { localStorage.setItem(`kw-dismissed:${siteId}`, JSON.stringify(n)); } catch {} };
   const [minVol, setMinVol] = useState(100);
   const [text, setText] = useState("");
   const [hideSaved, setHideSaved] = useState(true);
@@ -99,7 +105,7 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
       const j = await fetch(`/api/seo/research/competitors?domain=${encodeURIComponent(seed)}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({ ok: false }));
       for (const c of (j.competitors ?? []) as { domain: string; intersections: number; organicKeywords: number; organicTrafficEst: number }[]) {
         const d = bare(c.domain);
-        if (domains.includes(d) || d === bare(selectedSite?.domain ?? "")) continue;
+        if (domains.includes(d) || dismissed.includes(d) || d === bare(selectedSite?.domain ?? "")) continue;
         const cur = out.get(d) ?? { domain: d, shared: 0, keywords: c.organicKeywords, traffic: c.organicTrafficEst, from: [] };
         cur.shared += c.intersections;
         cur.from.push(seed);
@@ -196,20 +202,23 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <button onClick={findSimilar} disabled={finding} className={btnGhost}>{finding ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />} Find similar websites</button>
-          <span className="text-[11px] text-slate-600">Looks at your site{domains.length ? " and the competitors above" : ""}. One paid lookup each (about 1 to 2 US cents).</span>
+          <span className="text-[11px] text-slate-600">Indonesia, Bahasa Indonesia only. One paid lookup per website checked (about 1 to 2 US cents).</span>
+          <label className="flex items-center gap-1.5 text-[11px] text-slate-400"><input type="checkbox" checked={hidePlatforms} onChange={(e) => setHidePlatforms(e.target.checked)} className="accent-cyan-400" /> Hide marketplaces, media and big platforms</label>
+          {dismissed.length > 0 && <button onClick={() => { setDismissed([]); try { localStorage.removeItem(`kw-dismissed:${siteId}`); } catch {} }} className="text-[11px] text-slate-500 hover:text-slate-300">Restore {dismissed.length} dismissed</button>}
           {findMsg && <span className="text-[11px] text-amber-300">{findMsg}</span>}
         </div>
-        {found.length > 0 && (
+        {found.filter((f) => !dismissed.includes(f.domain) && !(hidePlatforms && PLATFORMS.test(f.domain + "."))).length > 0 && (
           <div className="mt-3 rounded-lg border border-cyan-400/20 bg-cyan-500/[0.04] p-3">
             <div className="mb-2 text-xs font-semibold text-slate-200">Websites that rank for the same things <span className="font-normal text-slate-500">· check each one is a real competitor, then add it</span></div>
             <div className="flex flex-col divide-y divide-white/[0.05]">
-              {found.map((f) => (
+              {found.filter((f) => !dismissed.includes(f.domain) && !(hidePlatforms && PLATFORMS.test(f.domain + "."))).map((f) => (
                 <div key={f.domain} className="flex flex-wrap items-center gap-3 py-2 text-xs">
                   <span className="min-w-[160px] flex-1 font-semibold text-slate-100">{f.domain}</span>
                   <span className="text-slate-400">{formatNumber(f.shared)} shared keywords</span>
                   <span className="text-slate-500">~{formatNumber(f.traffic)} visits/mo</span>
                   {f.from.length > 1 && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">found {f.from.length}×</span>}
                   <button onClick={() => { persist([...domains, f.domain]); setFound((x) => x.filter((y) => y.domain !== f.domain)); }} className="rounded-lg bg-cyan-500/15 px-3 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/25"><Plus size={11} className="mr-1 inline" />Add</button>
+                  <button onClick={() => dismiss(f.domain)} title="Not a competitor: never show again" className="rounded-full p-1 text-slate-500 hover:bg-white/10 hover:text-slate-200"><X size={12} /></button>
                 </div>
               ))}
             </div>
