@@ -13,6 +13,7 @@ import { writeSupport } from "./supportArticle";
 import { getHostedBlog } from "./clientBlog";
 import { cleanTopic } from "./threads";
 import { advanceStage } from "./autoStage";
+import { rankIdeas } from "@/lib/seo/keywordPool";
 
 export interface AutopilotSetting {
   key: string;
@@ -117,18 +118,19 @@ export async function runBlog(s: AutopilotSetting, opts: { preview?: boolean; no
   const grouped = await runGroupBlog(s, opts);
   if (grouped) return grouped;
 
-  const [{ data: ideas }, { data: done }] = await Promise.all([
+  const [{ data: rawIdeas }, { data: done }] = await Promise.all([
     db
       .from("saved_keywords")
-      .select("id,keyword")
+      .select("id,keyword,volume,difficulty")
       .eq("site_id", s.site_id)
       .eq("status", "idea")
       .is("group_id", null)
-      .order("volume", { ascending: false, nullsFirst: false })
       .order("created_at", { ascending: true })
-      .limit(200),
+      .limit(500),
     db.from("saved_keywords").select("keyword").eq("site_id", s.site_id).neq("status", "idea"),
   ]);
+  // Biggest and easiest first; keywords with no numbers yet count as average, not as zero.
+  const ideas = rawIdeas ? rankIdeas(rawIdeas as { id: string; keyword: string; volume: number | null; difficulty: number | null }[]) : rawIdeas;
   if (!ideas?.length) return { ok: false, message: "The keyword list for this website has no unused keywords left. Save more in Research → Keywords." };
   const written = (done ?? []).map((d) => d.keyword as string);
   const next = ideas.find((k) => !written.some((w) => sameTopic(k.keyword, w)));
