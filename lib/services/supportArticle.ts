@@ -13,10 +13,11 @@ async function loadGroup(groupId: string) {
   const [{ data: ks }, { data: site }, { data: had }] = await Promise.all([
     db.from("saved_keywords").select("keyword,tier").eq("group_id", g.id).order("tier", { ascending: true }),
     db.from("search_console_sites").select("domain,label").eq("id", g.site_id).maybeSingle(),
-    db.from("saved_keywords").select("keyword").eq("site_id", g.site_id).eq("source", "support"),
+    // Everything the site already wrote about, old posts included, so a topic never repeats an article that exists.
+    db.from("saved_keywords").select("keyword,draft_title").eq("site_id", g.site_id).or("source.eq.support,status.eq.published,status.eq.drafted"),
   ]);
   if (!ks?.length) throw new Error("This group has no keywords yet.");
-  return { g, ks, site, had: (had ?? []).map((h) => h.keyword as string) };
+  return { g, ks, site, had: (had ?? []).flatMap((h) => [h.keyword as string, h.draft_title as string].filter(Boolean)) };
 }
 
 export async function suggestTopics(groupId: string, about: string, count = 3): Promise<string[]> {
