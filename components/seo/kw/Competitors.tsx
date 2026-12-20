@@ -12,7 +12,7 @@ type SortKey = "volume" | "difficulty" | "by";
 
 const MIN_VOLUMES = [0, 50, 100, 500, 1000, 5000];
 // Big platforms that rank for everything but are not a competitor you can learn from.
-const PLATFORMS = /(^|\.)(shopee|tokopedia|lazada|blibli|bukalapak|tiktok|google|youtube|facebook|instagram|wikipedia|detik|kompas|liputan6|kumparan|tribunnews|cnbcindonesia|cnnindonesia|merdeka|idntimes|grid|brainly|quora|pinterest|olx|jd|zalora|alibaba|amazon|play\.google|apple|medium|wordpress|blogspot)\./;
+const PLATFORMS = /(^|\.)(shopee|tokopedia|lazada|blibli|bukalapak|tiktok|google|youtube|facebook|instagram|wikipedia|detik|kompas|liputan6|kumparan|tribunnews|cnbcindonesia|cnnindonesia|merdeka|idntimes|grid|brainly|quora|pinterest|olx|jd|zalora|alibaba|amazon|play\.google|apple|medium|wordpress|blogspot|scribd|threads|twitter|x|linkedin|reddit|telegram|whatsapp|spotify|netflix|github|stackoverflow|slideshare|academia|researchgate|canva|notion|shopify|wix|tripadvisor|traveloka|tiket|gojek|grab)\./;
 const bare = (s: string) => s.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
 
 // STEP 1: enter several competitors -> one merged list of what they rank for, highest volume first.
