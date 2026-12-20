@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Check, Loader2, Plus, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, ExternalLink, Loader2, Plus, Search, X } from "lucide-react";
 import { formatNumber } from "@/lib/format";
 import { useSeoSite } from "@/components/seo/SeoSiteProvider";
 import { Difficulty, api, btnGhost, btnPrimary, inputCls, norm } from "./shared";
@@ -200,6 +200,18 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
           <input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addDomains()} placeholder="competitor1.com, competitor2.com …" className={`${inputCls} min-w-[260px] flex-1 !py-2.5 !text-sm`} />
           <button onClick={addDomains} disabled={!input.trim()} className={btnGhost}><Plus size={13} /> Add</button>
         </div>
+        {domains.length > 0 && (
+          <div className="mt-3"><div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Your competitors ({domains.length})</div><div className="flex flex-wrap items-center gap-2">
+            {domains.map((d) => (
+              <span key={d} className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.04] py-1 pl-3 pr-1.5 text-xs text-slate-200">
+                {busy.includes(d) ? <Loader2 size={11} className="animate-spin text-cyan-300" /> : results[d] ? <Check size={11} className="text-emerald-400" /> : null}
+                <a href={`https://${d}`} target="_blank" rel="noopener noreferrer" className="hover:text-cyan-300 hover:underline">{d}</a>{results[d] && <span className="text-slate-500">· {results[d].length} · {ageLabel(Math.floor((Date.now() - (stamps[d] ?? Date.now())) / 86400000))}</span>}
+                {errors[d] && <span className="text-rose-300" title={errors[d]}>· failed</span>}
+                <button onClick={() => { persist(domains.filter((x) => x !== d)); const n = { ...resRef.current }; delete n[d]; resRef.current = n; setResults(n); saveResults(); }} className="rounded-full p-0.5 text-slate-500 hover:bg-white/10 hover:text-slate-200"><X size={11} /></button>
+              </span>
+            ))}
+          </div></div>
+        )}
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <button onClick={findSimilar} disabled={finding} className={btnGhost}>{finding ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />} Find similar websites</button>
           <span className="text-[11px] text-slate-600">Indonesia, Bahasa Indonesia only. One paid lookup per website checked (about 1 to 2 US cents).</span>
@@ -213,7 +225,7 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
             <div className="flex flex-col divide-y divide-white/[0.05]">
               {found.filter((f) => !dismissed.includes(f.domain) && !(hidePlatforms && PLATFORMS.test(f.domain + "."))).map((f) => (
                 <div key={f.domain} className="flex flex-wrap items-center gap-3 py-2 text-xs">
-                  <span className="min-w-[160px] flex-1 font-semibold text-slate-100">{f.domain}</span>
+                  <a href={`https://${f.domain}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-w-[160px] flex-1 items-center gap-1.5 font-semibold text-slate-100 hover:text-cyan-300 hover:underline">{f.domain}<ExternalLink size={11} className="shrink-0 text-slate-500" /></a>
                   <span className="text-slate-400">{formatNumber(f.shared)} shared keywords</span>
                   <span className="text-slate-500">~{formatNumber(f.traffic)} visits/mo</span>
                   {f.from.length > 1 && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">found {f.from.length}×</span>}
@@ -222,18 +234,6 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
                 </div>
               ))}
             </div>
-          </div>
-        )}
-        {domains.length > 0 && (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {domains.map((d) => (
-              <span key={d} className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.04] py-1 pl-3 pr-1.5 text-xs text-slate-200">
-                {busy.includes(d) ? <Loader2 size={11} className="animate-spin text-cyan-300" /> : results[d] ? <Check size={11} className="text-emerald-400" /> : null}
-                {d}{results[d] && <span className="text-slate-500">· {results[d].length} · {ageLabel(Math.floor((Date.now() - (stamps[d] ?? Date.now())) / 86400000))}</span>}
-                {errors[d] && <span className="text-rose-300" title={errors[d]}>· failed</span>}
-                <button onClick={() => { persist(domains.filter((x) => x !== d)); const n = { ...resRef.current }; delete n[d]; resRef.current = n; setResults(n); saveResults(); }} className="rounded-full p-0.5 text-slate-500 hover:bg-white/10 hover:text-slate-200"><X size={11} /></button>
-              </span>
-            ))}
           </div>
         )}
           <div className="mt-4 rounded-lg border border-white/[0.08] bg-white/[0.02] p-3">
