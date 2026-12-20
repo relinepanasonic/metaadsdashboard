@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, Loader2, Plus, Search, X } from "lucide-react";
 import { formatNumber } from "@/lib/format";
+import { useSeoSite } from "@/components/seo/SeoSiteProvider";
 import { Difficulty, api, btnGhost, btnPrimary, inputCls, norm } from "./shared";
 
 interface Ranked { keyword: string; volume: number; difficulty: number; position: number; url: string }
@@ -21,6 +22,10 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
   const [busy, setBusy] = useState<string[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [limit, setLimit] = useState(100);
+  const { selectedSite } = useSeoSite();
+  const [found, setFound] = useState<{ domain: string; shared: number; keywords: number; traffic: number; from: string[] }[]>([]);
+  const [finding, setFinding] = useState(false);
+  const [findMsg, setFindMsg] = useState("");
   const [minVol, setMinVol] = useState(100);
   const [text, setText] = useState("");
   const [hideSaved, setHideSaved] = useState(true);
@@ -83,6 +88,29 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
     setCleanMsg(failed ? failed : `Removed ${out.size - removed.size} unrelated keywords.`);
   }
   const persist = (d: string[]) => { setDomains(d); try { localStorage.setItem(store, JSON.stringify(d)); } catch {} };
+
+  // Asks DataForSEO which websites rank for the same keywords as your site and as the competitors you already know.
+  async function findSimilar() {
+    const seeds = [...new Set([...(selectedSite && !selectedSite.parent_site_id ? [bare(selectedSite.domain)] : []), ...domains])].slice(0, 6);
+    setFinding(true);
+    setFindMsg("");
+    const out = new Map<string, { domain: string; shared: number; keywords: number; traffic: number; from: string[] }>();
+    for (const seed of seeds) {
+      const j = await fetch(`/api/seo/research/competitors?domain=${encodeURIComponent(seed)}`, { cache: "no-store" }).then((r) => r.json()).catch(() => ({ ok: false }));
+      for (const c of (j.competitors ?? []) as { domain: string; intersections: number; organicKeywords: number; organicTrafficEst: number }[]) {
+        const d = bare(c.domain);
+        if (domains.includes(d) || d === bare(selectedSite?.domain ?? "")) continue;
+        const cur = out.get(d) ?? { domain: d, shared: 0, keywords: c.organicKeywords, traffic: c.organicTrafficEst, from: [] };
+        cur.shared += c.intersections;
+        cur.from.push(seed);
+        out.set(d, cur);
+      }
+    }
+    setFinding(false);
+    const list = [...out.values()].sort((a, b) => b.from.length - a.from.length || b.shared - a.shared).slice(0, 15);
+    setFound(list);
+    setFindMsg(list.length ? "" : "Nothing new found. Try again after adding more competitors.");
+  }
 
   function addDomains() {
     const next = input.split(/[\s,;]+/).map(bare).filter((d) => d.includes(".") && !domains.includes(d));
@@ -166,6 +194,27 @@ export default function Competitors({ siteId, inShortlist, onAdded, goNext }: { 
           <input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addDomains()} placeholder="competitor1.com, competitor2.com …" className={`${inputCls} min-w-[260px] flex-1 !py-2.5 !text-sm`} />
           <button onClick={addDomains} disabled={!input.trim()} className={btnGhost}><Plus size={13} /> Add</button>
         </div>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button onClick={findSimilar} disabled={finding} className={btnGhost}>{finding ? <Loader2 size={13} className="animate-spin" /> : <Search size={13} />} Find similar websites</button>
+          <span className="text-[11px] text-slate-600">Looks at your site{domains.length ? " and the competitors above" : ""}. One paid lookup each (about 1 to 2 US cents).</span>
+          {findMsg && <span className="text-[11px] text-amber-300">{findMsg}</span>}
+        </div>
+        {found.length > 0 && (
+          <div className="mt-3 rounded-lg border border-cyan-400/20 bg-cyan-500/[0.04] p-3">
+            <div className="mb-2 text-xs font-semibold text-slate-200">Websites that rank for the same things <span className="font-normal text-slate-500">· check each one is a real competitor, then add it</span></div>
+            <div className="flex flex-col divide-y divide-white/[0.05]">
+              {found.map((f) => (
+                <div key={f.domain} className="flex flex-wrap items-center gap-3 py-2 text-xs">
+                  <span className="min-w-[160px] flex-1 font-semibold text-slate-100">{f.domain}</span>
+                  <span className="text-slate-400">{formatNumber(f.shared)} shared keywords</span>
+                  <span className="text-slate-500">~{formatNumber(f.traffic)} visits/mo</span>
+                  {f.from.length > 1 && <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">found {f.from.length}×</span>}
+                  <button onClick={() => { persist([...domains, f.domain]); setFound((x) => x.filter((y) => y.domain !== f.domain)); }} className="rounded-lg bg-cyan-500/15 px-3 py-1 text-[11px] font-semibold text-cyan-300 hover:bg-cyan-500/25"><Plus size={11} className="mr-1 inline" />Add</button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         {domains.length > 0 && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {domains.map((d) => (
