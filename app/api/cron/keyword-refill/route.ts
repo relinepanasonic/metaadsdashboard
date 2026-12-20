@@ -3,7 +3,7 @@ import { runWeeklyRefill } from "@/lib/services/keywordRefill";
 
 export const maxDuration = 300;
 
-// Weekly, Monday 03:00 WIB (see vercel.json). Sites marked "live" are topped up; every other site only gets a dry-run report.
+// Monthly, the 2nd at 03:00 WIB (see vercel.json). Sites marked "live" are topped up; every other site only gets a dry-run report.
 export async function GET(req: NextRequest) {
   if (!process.env.CRON_SECRET || req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });

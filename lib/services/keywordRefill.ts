@@ -84,6 +84,10 @@ export async function refillSite(siteId: string, opts: { force?: boolean; forceD
   const base = empty({ site: site.label as string, mode: live ? "live" : "dry-run" });
 
   try {
+    // A website that uses keyword groups gets its topics from the groups, so there is no pool to refill (and nothing to pay for).
+    const { count: pages } = await db.from("keyword_groups").select("id", { count: "exact", head: true }).eq("site_id", siteId).not("target_url", "is", null);
+    if (pages) return { ...base, status: "healthy", message: `Uses keyword groups (${pages} with a page): topics come from the groups, so nothing to refill.` };
+
     const unused = await unusedCount(siteId);
     base.unusedBefore = unused;
     const filledCount = await fillMetrics(siteId, live);

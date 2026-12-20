@@ -51,7 +51,7 @@ export default function KeywordRefillCard() {
       <summary className="flex cursor-pointer list-none items-center gap-2 text-xs font-semibold text-slate-300">
         <ChevronDown size={14} className="transition-transform group-open:rotate-180" /> Keyword refill
         {sites?.some((s) => s.warning) && <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-300"><AlertTriangle size={11} /> pool almost empty</span>}
-        <span className="font-normal text-slate-500">keeps the autopilot supplied with topics, every Monday</span>
+        <span className="font-normal text-slate-500">keeps the autopilot supplied with topics, once a month</span>
       </summary>
       {error && <div className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">{error}</div>}
       <div className="mt-3 flex flex-col divide-y divide-white/[0.05]">
