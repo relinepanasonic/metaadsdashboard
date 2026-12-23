@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Bookmark, Factory, Sparkles, Network, Settings2, MapPin } from "lucide-react";
+import { LayoutDashboard, Bookmark, Factory, Sparkles, Network, Settings2, MapPin, ClipboardCheck } from "lucide-react";
 import { useSeoSite } from "./SeoSiteProvider";
 
 // One workflow, left to right: see how it is going -> pick keywords -> write for them -> link to them -> AI search -> set up.
@@ -20,6 +20,7 @@ const TABS: Tab[] = [
   { id: "backlinks", href: "/seo/network", label: "Backlinks", icon: Network, match: ["/seo/network"], staffOnly: true },
   { id: "maps", href: "/seo/maps", label: "Maps", icon: MapPin, match: ["/seo/maps"], staffOnly: true },
   { id: "geo", href: "/seo/geo", label: "GEO", icon: Sparkles, match: ["/seo/geo"], staffOnly: true },
+  { id: "audit", href: "/seo/audit", label: "Audit", icon: ClipboardCheck, match: ["/seo/audit"], staffOnly: true },
   {
     id: "setup", href: "/seo/connect", label: "Setup", icon: Settings2, match: ["/seo/connect", "/seo/technical", "/seo/website"], staffOnly: true,
     subs: [

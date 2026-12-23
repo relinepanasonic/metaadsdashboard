@@ -38,3 +38,6 @@ anon.txt
 
 # standalone multi-tenant publisher repo (push to its own GitHub repo)
 /publisher-web/
+
+# client audit reports made locally
+/reports/
