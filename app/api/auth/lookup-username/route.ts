@@ -9,7 +9,7 @@ export async function POST(req: NextRequest) {
   const { data } = await db
     .from("app_users")
     .select("email")
-    .ilike("username", username)
+    .ilike("username", String(username).replace(/[\\%_]/g, "\\$&")) // no wildcards
     .single();
 
   if (!data) return NextResponse.json({ ok: false }, { status: 404 });

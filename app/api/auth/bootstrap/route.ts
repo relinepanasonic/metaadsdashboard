@@ -23,18 +23,24 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "Missing fields" }, { status: 400 });
   }
 
-  const { data: signUpData, error: signUpError } = await db.auth.signUp({ email, password });
-  if (signUpError || !signUpData.user) {
-    return NextResponse.json({ ok: false, error: signUpError?.message ?? "Sign up failed" }, { status: 400 });
+  if (String(password).length < 8) {
+    return NextResponse.json({ ok: false, error: "Password must be at least 8 characters." }, { status: 400 });
+  }
+
+  // Admin API: works with public signup turned off, and leaves no session on the shared client.
+  const { data: created, error: createError } = await db.auth.admin.createUser({ email, password, email_confirm: true });
+  if (createError || !created.user) {
+    return NextResponse.json({ ok: false, error: createError?.message ?? "Sign up failed" }, { status: 400 });
   }
 
   const { error: insertError } = await db.from("app_users").insert({
-    id: signUpData.user.id,
+    id: created.user.id,
     username,
     email,
     role: "superadmin",
   });
   if (insertError) {
+    await db.auth.admin.deleteUser(created.user.id);
     return NextResponse.json({ ok: false, error: insertError.message }, { status: 500 });
   }
 

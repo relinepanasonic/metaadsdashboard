@@ -19,12 +19,17 @@ export async function POST(req: NextRequest) {
   if (invite.status !== "pending") return NextResponse.json({ ok: false, error: `This invite has been ${invite.status}.` }, { status: 410 });
   if (new Date(invite.expires_at) < new Date()) return NextResponse.json({ ok: false, error: "This invite link has expired." }, { status: 410 });
 
-  const { data: signUpData, error: signUpError } = await db.auth.signUp({ email, password });
-  if (signUpError || !signUpData.user) {
-    return NextResponse.json({ ok: false, error: signUpError?.message ?? "Sign up failed" }, { status: 400 });
+  if (String(password).length < 8) {
+    return NextResponse.json({ ok: false, error: "Password must be at least 8 characters." }, { status: 400 });
   }
 
-  const userId = signUpData.user.id;
+  // Admin API: works with public signup turned off, and leaves no session on the shared client.
+  const { data: created, error: createError } = await db.auth.admin.createUser({ email, password, email_confirm: true });
+  if (createError || !created.user) {
+    return NextResponse.json({ ok: false, error: createError?.message ?? "Sign up failed" }, { status: 400 });
+  }
+
+  const userId = created.user.id;
 
   const { error: insertError } = await db.from("app_users").insert({
     id: userId,
@@ -34,6 +39,7 @@ export async function POST(req: NextRequest) {
     client_name: invite.role === "client" ? invite.client_name : null,
   });
   if (insertError) {
+    await db.auth.admin.deleteUser(userId);
     return NextResponse.json({ ok: false, error: insertError.message }, { status: 500 });
   }
 
@@ -48,5 +54,5 @@ export async function POST(req: NextRequest) {
     .update({ status: "completed", completed_user_id: userId })
     .eq("token", token);
 
-  return NextResponse.json({ ok: true, requiresEmailConfirm: !signUpData.session });
+  return NextResponse.json({ ok: true, requiresEmailConfirm: false });
 }

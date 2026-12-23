@@ -1,10 +1,14 @@
-// Plain Supabase client (anon key) for reading/writing app data without auth
-// cookies. Safe to use on the server for this internal tool.
+// Server-only data client using the service role key. It bypasses row level security, so every
+// caller must check who is asking (see lib/auth) before reading or writing.
+// No session is ever kept here: don't call auth.signUp / signInWithPassword on it.
+import "server-only";
 import { createClient } from "@supabase/supabase-js";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-export const SUPABASE_READY = Boolean(url && anon);
+export const SUPABASE_READY = Boolean(url && serviceKey);
 
-export const db = SUPABASE_READY ? createClient(url!, anon!) : null;
+export const db = SUPABASE_READY
+  ? createClient(url!, serviceKey!, { auth: { persistSession: false, autoRefreshToken: false } })
+  : null;

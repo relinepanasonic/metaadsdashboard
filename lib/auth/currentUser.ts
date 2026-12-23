@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { db } from "@/lib/supabase/db";
 
 import type { Role } from "./roles";
 export type { Role };
@@ -29,8 +30,10 @@ export async function getCurrentUser(): Promise<AppUser | null> {
   if (!user) return null;
   // Temporary-password sessions get no access until the password is changed.
   if (user.user_metadata?.must_change_password) return null;
+  // The session client only proves who is signed in; the tables are closed to it.
+  if (!db) return null;
 
-  const { data: row } = await supabase
+  const { data: row } = await db
     .from("app_users")
     .select("id,username,email,role,client_name")
     .eq("id", user.id)
@@ -40,7 +43,7 @@ export async function getCurrentUser(): Promise<AppUser | null> {
 
   let adAccountIds: string[] = [];
   if (row.role === "advertiser") {
-    const { data: assigned } = await supabase
+    const { data: assigned } = await db
       .from("advertiser_accounts")
       .select("ad_account_id")
       .eq("user_id", row.id);
