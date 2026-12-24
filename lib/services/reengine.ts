@@ -5,7 +5,7 @@
 // The final prompts are then assembled from the Series Bible (lib/reengine/assemble.ts), not written by the AI.
 
 import { aiComplete, type Provider } from "./ai";
-import { assembleImagePrompt, assembleVideoPrompt, countDialogueWords, pick, type PromptParts } from "@/lib/reengine/assemble";
+import { assembleImagePrompt, assemblePovImagePrompt, assemblePovVideoPrompt, assembleVideoPrompt, countDialogueWords, pick, type PromptParts } from "@/lib/reengine/assemble";
 import { firstOf, listKeys, parseKeyValues, parseMarked } from "@/lib/reengine/parse";
 import type { ContentBrief, ContentItem, SeriesBible, SourceAnalysis, SourcePost } from "@/lib/reengine/types";
 
@@ -22,6 +22,7 @@ export interface GenerateOptions {
   productKeys?: string[]; // limit to these (empty = the AI chooses)
   guestKeys?: string[];
   model?: string;
+  style?: "talking" | "pov";
 }
 
 export interface GenerateResult {
@@ -142,6 +143,77 @@ ${feedback ? `\nPERBAIKI MASALAH BERIKUT dari percobaan sebelumnya, lalu tulis u
 Balas HANYA dengan penanda ini, masing-masing di barisnya sendiri (tanpa JSON): [[HOOK]] [[PROBLEM]] [[SOLUTION]] [[CTA]] [[FRAME1]] [[FRAME2]] [[FRAME3]] [[FRAME4]] [[TIMING1]] [[TIMING2]] [[TIMING3]] [[TIMING4]] [[SPOKEN_NAMES]] [[DIALOGUE]] [[OVERLAY1]] [[OVERLAY2]] [[OVERLAY3]] [[OVERLAY4]] [[CAPTION]]`;
 }
 
+// ---- Short POV ------------------------------------------------------------------------------------------------------
+// The talking-video rules (dialogue length, speakers, sign-off, overlays) do not apply to a silent POV clip.
+function povBible(b: SeriesBible): SeriesBible {
+  return {
+    ...b,
+    taglines: { ...b.taglines, signoff: "" },
+    rules: [
+      ...b.rules.filter((r) => !/dialog|pembicara|narator|overlay|musik|kata/i.test(r)),
+      "Format SHORT POV: video 10-15 detik, satu adegan, TIDAK ADA yang berbicara. Lucu dan relate hanya dari visual, ekspresi, dan satu teks POV di layar.",
+    ],
+  };
+}
+
+function writePovPrompt(o: GenerateOptions, analysis: SourceAnalysis, brief: ContentBrief, feedback?: string): string {
+  const b = o.bible;
+  const guests = pick(b.guests, brief.guestKeys);
+  return `RUMUS DARI KONTEN SUKSES:
+Rumus: ${analysis.formula}
+Pola hook: ${analysis.pattern}
+Pertahankan: ${analysis.keep}
+Ganti: ${analysis.vary}
+
+BRIEF KONTEN BARU:
+Judul: ${brief.title}
+Beda dari ide lain: ${brief.angle}
+Tampil: ${[b.hostName, ...guests.map((g) => g.name)].join(", ")}
+${o.direction?.trim() ? `Arahan tambahan: ${o.direction.trim()}` : ""}
+${feedback ? `\nPERBAIKI: ${feedback}` : ""}
+
+TULIS SATU SHORT POV 10-15 detik tanpa dialog. Balas HANYA dengan penanda ini, masing-masing di barisnya sendiri (tanpa JSON):
+[[HOOK]] teks di layar, diawali "POV:", maksimal 12 kata
+[[PROBLEM]] situasinya, satu kalimat
+[[SOLUTION]] punchline visualnya, satu kalimat
+[[CTA]] pertanyaan untuk memancing komentar
+[[FRAME1]] gambar pembuka (sebut siapa melakukan apa)
+[[FRAME2]] gambar punchline
+[[TIMING1]] aksi 0-3 detik
+[[TIMING2]] aksi 3-15 detik
+[[SOUND]] jenis musik atau sound yang ditambahkan saat editing
+[[CAPTION]] caption pendek berbentuk pertanyaan, lalu hashtag`;
+}
+
+async function writePov(o: GenerateOptions, system: string, analysis: SourceAnalysis, brief: ContentBrief, model: string, note: (r: { provider: Provider; fellBackBecause?: string }) => void): Promise<ContentItem> {
+  let feedback: string | undefined;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r = await aiComplete({ system, user: writePovPrompt(o, analysis, brief, feedback), maxTokens: 2000, claudeModel: model });
+    note(r);
+    const sec = parseMarked(r.text);
+    const f = (n: string) => firstOf(sec, n);
+    const need = ["HOOK", "PROBLEM", "SOLUTION", "CTA", "FRAME1", "FRAME2", "TIMING1", "TIMING2", "CAPTION"];
+    const missing = need.filter((n) => !f(n));
+    if (r.truncated || missing.length) {
+      feedback = `bagian kosong atau terpotong: ${missing.join(", ")}`;
+      continue;
+    }
+    const parts = { productKeys: brief.productKeys, guestKeys: brief.guestKeys, outfitKey: brief.outfitKey, frames: [f("FRAME1"), f("FRAME2")], timing: [f("TIMING1"), f("TIMING2")] };
+    return {
+      ...brief,
+      style: "pov",
+      sound: f("SOUND"),
+      hook: f("HOOK"), problem: f("PROBLEM"), solution: f("SOLUTION"), cta: f("CTA"),
+      frames: parts.frames, timing: parts.timing, spokenNames: "", dialogue: [], overlay: [f("HOOK")], caption: f("CAPTION"),
+      dialogueWords: 0,
+      warnings: [],
+      imagePrompt: assemblePovImagePrompt(o.bible, parts),
+      videoPrompt: assemblePovVideoPrompt(o.bible, parts),
+    };
+  }
+  throw new Error(`"${brief.title}": model tidak menghasilkan jawaban yang utuh.`);
+}
+
 // ---- reading + checking answers ------------------------------------------------------------------------------------
 export function readPlan(text: string, bible: SeriesBible, count: number): { analysis: SourceAnalysis; briefs: ContentBrief[] } {
   const sec = parseMarked(text);
@@ -225,7 +297,9 @@ export function checkWritten(w: Written, bible: SeriesBible): { hard: string[]; 
 }
 
 // ---- the run ------------------------------------------------------------------------------------------------------------
-export async function generateContent(o: GenerateOptions): Promise<GenerateResult> {
+export async function generateContent(options: GenerateOptions): Promise<GenerateResult> {
+  const pov = options.style === "pov";
+  const o = pov ? { ...options, bible: povBible(options.bible), formatHint: `SHORT POV 10-15 detik tanpa dialog. ${options.formatHint ?? ""}`.trim() } : options;
   const model = o.model || DEFAULT_MODEL;
   const system = systemPrompt(o.bible);
   const warnings: string[] = [];
@@ -247,6 +321,7 @@ export async function generateContent(o: GenerateOptions): Promise<GenerateResul
 
   const items = await Promise.all(
     briefs.map(async (brief, idx): Promise<ContentItem> => {
+      if (pov) return writePov(o, system, analysis, brief, model, note);
       let feedback: string | undefined;
       let written: Written | null = null;
       let check = { hard: [] as string[], soft: [] as string[], words: 0 };

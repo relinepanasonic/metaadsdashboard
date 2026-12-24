@@ -23,6 +23,7 @@ export async function POST(req: NextRequest) {
     productKeys?: string[];
     guestKeys?: string[];
     model?: string;
+    style?: string;
   };
   if (!b.clientId) return NextResponse.json({ ok: false, error: "clientId is required" }, { status: 400 });
   if (!b.source?.caption?.trim()) return NextResponse.json({ ok: false, error: "Pick a successful post or paste its caption first." }, { status: 400 });
@@ -42,6 +43,7 @@ export async function POST(req: NextRequest) {
       formatHint: b.formatHint,
       productKeys: b.productKeys,
       guestKeys: b.guestKeys,
+      style: b.style === "pov" ? "pov" : "talking",
       model: b.model && isValidModelId(b.model) ? b.model : undefined,
     });
     const { data: saved } = await db

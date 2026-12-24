@@ -68,6 +68,37 @@ export function assembleVideoPrompt(b: SeriesBible, parts: PromptParts, dialogue
   return out.join("\n\n");
 }
 
+// ---- Short POV: 10-15 seconds, one scene, nobody speaks. Text and music are added while editing. --------------------
+export interface PovParts {
+  productKeys: string[];
+  guestKeys: string[];
+  outfitKey: string;
+  frames: string[]; // 2: opening, punchline
+  timing: string[]; // 2
+}
+
+const POV_MOOD = "MOOD — comedic but believable, like a real phone video: clear facial reactions and body language that read without sound. No fear framing, no competitor mentions.";
+
+export function assemblePovImagePrompt(b: SeriesBible, parts: PovParts): string {
+  const { blocks } = sharedTop(b, { ...parts, spokenNames: "", dialogue: [], overlay: [] });
+  return [
+    "STORYBOARD — 2 frames in 1 reference image, 9:16 vertical, photorealistic, 4K.",
+    ...blocks, POV_MOOD, b.blocks.lensLight, b.blocks.referenceNote,
+    `FRAME 1 (OPENING): ${parts.frames[0]}\nFRAME 2 (PUNCHLINE): ${parts.frames[1]}`,
+    "Keep empty space at the top of each frame for the POV text added in editing. No text, captions or watermark inside the image.",
+  ].join("\n\n");
+}
+
+export function assemblePovVideoPrompt(b: SeriesBible, parts: PovParts): string {
+  const { blocks } = sharedTop(b, { ...parts, spokenNames: "", dialogue: [], overlay: [] });
+  return [
+    "VIDEO PROMPT — Google Flow / Veo | 10-15 seconds | 9:16 | Realistic | POV comedy",
+    ...blocks, POV_MOOD, b.blocks.cameraVideo, b.blocks.referenceNote,
+    `ONE CONTINUOUS SHOT:\n0-3s  ${parts.timing[0]}\n3-15s  ${parts.timing[1]}`,
+    "NOBODY SPEAKS: no dialogue, no narrator, no lip movements for speech. No music, subtitles or on-screen text generated; they are added in editing. If the tool makes a shorter clip, extend it once or trim in editing.",
+  ].join("\n\n");
+}
+
 // Words the characters actually say: the text inside the quotes after each "Speaker (action):".
 export function countDialogueWords(lines: string[]): number {
   let n = 0;

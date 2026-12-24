@@ -26,17 +26,17 @@ export async function GET(req: NextRequest) {
   wb.creator = "ProfToko Dashboard — Re-Engine";
   const ws = wb.addWorksheet("Konten Baru");
   ws.addRow([`${bible?.seriesName ?? "Re-Engine"} — ${items.length} KONTEN BARU dari konten sukses | 1 Prompt Image + 1 Prompt Video per konten`]);
-  ws.mergeCells(1, 1, 1, 11);
+  ws.mergeCells(1, 1, 1, 12);
   ws.addRow([`Sumber: ${(source.caption ?? "").replace(/\s+/g, " ").slice(0, 200)}`]);
-  ws.mergeCells(2, 1, 2, 11);
-  const head = ws.addRow(["No", "Format", "Judul", "Hook", "Problem / Pain", "Solution (+RTB)", "CTA", "Produk", "Prompt Image (1x — Nano Banana / Imagen)", "Prompt Video (1x — Google Flow / Veo, ~40s)", "Caption + Hashtags"]);
+  ws.mergeCells(2, 1, 2, 12);
+  const head = ws.addRow(["No", "Format", "Judul", "Hook", "Problem / Pain", "Solution (+RTB)", "CTA", "Produk", "Prompt Image (1x — Nano Banana / Imagen)", "Prompt Video (1x — Google Flow / Veo)", "Caption + Hashtags", "Sound (POV)"]);
   head.font = { bold: true, color: { argb: "FFFFFFFF" } };
   head.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1F2937" } };
   items.forEach((it, i) => {
     const products = it.productKeys.map((k) => bible?.products.find((p) => p.key === k)?.name ?? k).join(" + ") || it.spokenNames;
-    ws.addRow([i + 1, it.format, it.title, it.hook, it.problem, it.solution, it.cta, products, it.imagePrompt, it.videoPrompt, it.caption]);
+    ws.addRow([i + 1, it.format, it.title, it.hook, it.problem, it.solution, it.cta, products, it.imagePrompt, it.videoPrompt, it.caption, it.sound ?? ""]);
   });
-  [5, 22, 26, 38, 34, 44, 28, 34, 90, 90, 50].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  [5, 22, 26, 38, 34, 44, 28, 34, 90, 90, 50, 24].forEach((w, i) => (ws.getColumn(i + 1).width = w));
   ws.eachRow((row, n) => {
     if (n >= 3) row.alignment = { vertical: "top", wrapText: true };
   });

@@ -120,6 +120,7 @@ export default function ReEngine() {
 
   const [count, setCount] = useState("3");
   const [formatHint, setFormatHint] = useState("");
+  const [style, setStyle] = useState("talking");
   const [productKeys, setProductKeys] = useState<string[]>([]);
   const [guestKeys, setGuestKeys] = useState<string[]>([]);
   const [direction, setDirection] = useState("");
@@ -255,7 +256,7 @@ export default function ReEngine() {
     const res = await fetch("/api/reengine/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ clientId, source, count: Number(count), direction, formatHint, productKeys, guestKeys, model: model || undefined }),
+      body: JSON.stringify({ clientId, source, count: Number(count), direction, formatHint, style, productKeys, guestKeys, model: model || undefined }),
     }).then((r) => r.json()).catch(() => ({ ok: false, error: "Network error (the request may have timed out — try fewer contents)" }));
     setBusy(false);
     setBusyRow("");
@@ -415,6 +416,10 @@ export default function ReEngine() {
                 <CustomSelect size="sm" value={count} onChange={setCount} options={[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: `${n} content${n > 1 ? "s" : ""}` }))} />
               </div>
               <div>
+                <span className={labelCls}>Video type</span>
+                <CustomSelect size="sm" value={style} onChange={setStyle} options={[{ value: "talking", label: "Talking video, ~40 seconds" }, { value: "pov", label: "Short POV, 10–15s, no dialogue" }]} />
+              </div>
+              <div>
                 <span className={labelCls}>Format (optional)</span>
                 <input value={formatHint} onChange={(e) => setFormatHint(e.target.value)} placeholder="e.g. Mitos vs Fakta, Game, Tutorial santai" className={inputCls} />
               </div>
@@ -523,6 +528,7 @@ function ItemCard({ n, item, bible }: { n: number; item: ContentItem; bible: Ser
   const products = item.productKeys.map((k) => bible?.products.find((p) => p.key === k)?.name ?? k);
   const guests = item.guestKeys.map((k) => bible?.guests.find((g) => g.key === k)?.name ?? k);
   const wordsOk = item.dialogueWords >= 95 && item.dialogueWords <= 140;
+  const pov = item.style === "pov";
 
   return (
     <section className="rounded-2xl border border-white/[0.08] bg-[#0e1420]/70 p-5">
@@ -530,7 +536,7 @@ function ItemCard({ n, item, bible }: { n: number; item: ContentItem; bible: Ser
         <span className="grid h-7 w-7 place-items-center rounded-lg bg-cyan-500/15 text-xs font-black text-cyan-300">{n}</span>
         <h3 className="text-sm font-black text-white">{item.title}</h3>
         <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold text-slate-300">{item.format}</span>
-        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${wordsOk ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-300"}`}>{item.dialogueWords} words of dialogue</span>
+        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${pov || wordsOk ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-300"}`}>{pov ? "Short POV · no dialogue" : `${item.dialogueWords} words of dialogue`}</span>
       </div>
       <div className="mt-1.5 text-[11px] text-slate-500">
         {products.length ? products.join(" + ") : item.spokenNames}{guests.length ? ` · with ${guests.join(", ")}` : " · host only"} · {item.angle}
@@ -544,7 +550,7 @@ function ItemCard({ n, item, bible }: { n: number; item: ContentItem; bible: Ser
       )}
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        {([["Hook", item.hook], ["Problem / Pain", item.problem], ["Solution (+RTB)", item.solution], ["CTA", item.cta]] as [string, string][]).map(([k, v]) => (
+        {((pov ? [["Text on screen", item.hook], ["Situation", item.problem], ["Punchline", item.solution], ["Comment question", item.cta]] : [["Hook", item.hook], ["Problem / Pain", item.problem], ["Solution (+RTB)", item.solution], ["CTA", item.cta]]) as [string, string][]).map(([k, v]) => (
           <div key={k} className="rounded-lg bg-white/[0.04] p-3">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{k}</div>
             <div className="mt-1 text-xs leading-relaxed text-slate-200">{v}</div>
@@ -565,8 +571,8 @@ function ItemCard({ n, item, bible }: { n: number; item: ContentItem; bible: Ser
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <div className="rounded-lg bg-white/[0.04] p-3">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Dialogue</div>
-          <div className="mt-1 space-y-1 text-xs leading-relaxed text-slate-300">{item.dialogue.map((l, i) => <p key={i}>{l}</p>)}</div>
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{pov ? "Sound to add in editing" : "Dialogue"}</div>
+          <div className="mt-1 space-y-1 text-xs leading-relaxed text-slate-300">{pov ? <p>{item.sound || "—"}</p> : item.dialogue.map((l, i) => <p key={i}>{l}</p>)}</div>
         </div>
         <div className="rounded-lg bg-white/[0.04] p-3">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Caption + hashtags</div>

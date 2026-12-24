@@ -75,6 +75,8 @@ export interface ContentBrief {
 }
 
 export interface ContentItem extends ContentBrief {
+  style?: "pov"; // short POV clip, no dialogue: hook = on-screen text, problem = situation, solution = punchline
+  sound?: string; // POV only: the music / sound to add while editing
   hook: string;
   problem: string;
   solution: string;
