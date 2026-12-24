@@ -7,9 +7,9 @@ import { useWorkspace } from "@/components/WorkspaceProvider";
 import BibleEditor from "./BibleEditor";
 import { VerdictChip } from "./PostInsightsModal";
 import { MODEL_OPTIONS } from "@/lib/seo/constants";
-import { MISS_PAN_BIBLE } from "@/lib/reengine/missPanBible";
 import { judgeReel, type PostMetrics, type ReelVerdicts } from "@/lib/social/reelBadges";
 import { compactNumber } from "@/lib/format";
+import { PRESETS, presetBible } from "@/lib/reengine/presets";
 import type { ContentItem, SeriesBible, SourceAnalysis, SourcePost } from "@/lib/reengine/types";
 
 interface StatPost extends Partial<PostMetrics> {
@@ -121,6 +121,8 @@ export default function ReEngine() {
   const [count, setCount] = useState("3");
   const [formatHint, setFormatHint] = useState("");
   const [style, setStyle] = useState("talking");
+  const [preset, setPreset] = useState("");
+  const activeBible = presetBible(preset, bible) ?? bible;
   const [productKeys, setProductKeys] = useState<string[]>([]);
   const [guestKeys, setGuestKeys] = useState<string[]>([]);
   const [direction, setDirection] = useState("");
@@ -145,18 +147,6 @@ export default function ReEngine() {
   }, [clientId]);
   useEffect(loadBible, [loadBible]);
 
-  const [loadingTemplate, setLoadingTemplate] = useState(false);
-  async function loadTemplate() {
-    setLoadingTemplate(true);
-    setError("");
-    const next = structuredClone(MISS_PAN_BIBLE);
-    const res = await fetch("/api/reengine/bible", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientId, bible: next }) }).then((r) => r.json()).catch(() => ({ ok: false, error: "Network error" }));
-    setLoadingTemplate(false);
-    if (res.ok) {
-      setBible(next);
-      setBibleError("");
-    } else setError(res.error ?? "Could not save the template.");
-  }
 
   // ---- this client's Reels with their Hook / Value / CTA verdicts ----
   useEffect(() => {
@@ -256,7 +246,7 @@ export default function ReEngine() {
     const res = await fetch("/api/reengine/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ clientId, source, count: Number(count), direction, formatHint, style, productKeys, guestKeys, model: model || undefined }),
+      body: JSON.stringify({ clientId, source, count: Number(count), direction, formatHint, style, preset, productKeys, guestKeys, model: model || undefined }),
     }).then((r) => r.json()).catch(() => ({ ok: false, error: "Network error (the request may have timed out — try fewer contents)" }));
     setBusy(false);
     setBusyRow("");
@@ -307,20 +297,12 @@ export default function ReEngine() {
 
       {tab === "engine" && (
         <>
-          {bible === null && (
+          {bible === null && !preset && (
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 py-3 text-[11px] text-slate-400">
               <span>
                 <b className="text-slate-200">Quick mode.</b> The AI copies the structure of the Reel you pick and writes new scripts, captions and Google Flow prompts. Nothing to set up. The prompts ask Flow to keep the person from your reference photo.
               </span>
-              {/prof\s*toko/i.test(clientName) ? (
-                <button type="button" onClick={() => setTab("bible")} className="ml-auto shrink-0 text-[11px] font-bold text-emerald-300 hover:text-emerald-200">
-                  Set up Prof Herland &amp; Nico
-                </button>
-              ) : (
-                <button type="button" onClick={loadTemplate} disabled={loadingTemplate} className="ml-auto shrink-0 text-[11px] font-semibold text-slate-500 hover:text-slate-300 disabled:opacity-50" title="Optional: fixes one character, one apartment and exact product looks in every prompt">
-                {loadingTemplate ? "Saving…" : "Optional: use the Miss Pan Series Bible"}
-              </button>
-              )}
+              <span className="ml-auto shrink-0 text-[11px] font-semibold text-emerald-300">Pick your characters under step 2</span>
             </div>
           )}
           {error && (
@@ -416,6 +398,10 @@ export default function ReEngine() {
                 <CustomSelect size="sm" value={count} onChange={setCount} options={[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: `${n} content${n > 1 ? "s" : ""}` }))} />
               </div>
               <div>
+                <span className={labelCls}>Characters</span>
+                <CustomSelect size="sm" value={preset} onChange={(v) => { setPreset(v); setProductKeys([]); setGuestKeys([]); }} options={[{ value: "", label: bible ? `Saved: ${bible.seriesName}` : "No fixed characters (quick mode)" }, ...PRESETS.map((p) => ({ value: p.key, label: p.label }))]} />
+              </div>
+              <div>
                 <span className={labelCls}>Video type</span>
                 <CustomSelect size="sm" value={style} onChange={setStyle} options={[{ value: "talking", label: "Talking video, ~40 seconds" }, { value: "pov", label: "Short POV, 10–15s, no dialogue" }]} />
               </div>
@@ -428,12 +414,12 @@ export default function ReEngine() {
                 <CustomSelect size="sm" value={model} onChange={setModel} options={[{ value: "", label: "Sonnet 5 — balanced (default)" }, ...MODEL_OPTIONS.map((m) => ({ value: m.id, label: m.label }))]} />
               </div>
             </div>
-            {bible && bible.products.length + bible.guests.length > 0 && (
+            {activeBible && activeBible.products.length + activeBible.guests.length > 0 && (
               <div className="mt-4 grid gap-4 sm:grid-cols-2">
                 <div>
                   <span className={labelCls}>Products to feature (none selected = the AI chooses and varies them)</span>
                   <div className="flex flex-wrap gap-1.5">
-                    {bible.products.filter((p) => p.usable).map((p) => (
+                    {activeBible.products.filter((p) => p.usable).map((p) => (
                       <button key={p.key} type="button" onClick={() => toggle(productKeys, setProductKeys, p.key)} className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${productKeys.includes(p.key) ? "bg-cyan-500/20 text-cyan-200" : "bg-white/[0.05] text-slate-400 hover:text-slate-200"}`} title={p.name}>
                         {p.key.replace(/_/g, " ")}
                       </button>
@@ -443,7 +429,7 @@ export default function ReEngine() {
                 <div>
                   <span className={labelCls}>Guest characters (none selected = the AI varies them)</span>
                   <div className="flex flex-wrap gap-1.5">
-                    {bible.guests.map((g) => (
+                    {activeBible.guests.map((g) => (
                       <button key={g.key} type="button" onClick={() => toggle(guestKeys, setGuestKeys, g.key)} className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${guestKeys.includes(g.key) ? "bg-cyan-500/20 text-cyan-200" : "bg-white/[0.05] text-slate-400 hover:text-slate-200"}`} title={g.role}>
                         {g.name}
                       </button>
@@ -495,7 +481,7 @@ export default function ReEngine() {
           </section>
 
           {result.items.map((it, i) => (
-            <ItemCard key={i} n={i + 1} item={it} bible={bible ?? null} />
+            <ItemCard key={i} n={i + 1} item={it} bible={activeBible ?? null} />
           ))}
         </div>
       )}

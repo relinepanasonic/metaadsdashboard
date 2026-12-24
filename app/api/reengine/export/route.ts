@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { db } from "@/lib/supabase/db";
 import { getCurrentUser } from "@/lib/auth/currentUser";
+import { presetBible } from "@/lib/reengine/presets";
 import type { ContentItem, SeriesBible, SourceAnalysis, SourcePost } from "@/lib/reengine/types";
 
 export const runtime = "nodejs";
@@ -17,10 +18,11 @@ export async function GET(req: NextRequest) {
   const { data: run } = await db.from("reengine_runs").select("client_id,source,analysis,items,created_at").eq("id", runId).maybeSingle();
   if (!run) return NextResponse.json({ ok: false, error: "Run not found" }, { status: 404 });
   const { data: bibleRow } = await db.from("reengine_bibles").select("data").eq("client_id", run.client_id).maybeSingle();
-  const bible = bibleRow?.data as SeriesBible | undefined;
+  const saved = bibleRow?.data as SeriesBible | undefined;
   const items = (run.items ?? []) as ContentItem[];
   const analysis = (run.analysis ?? {}) as Partial<SourceAnalysis>;
-  const source = (run.source ?? {}) as SourcePost;
+  const source = (run.source ?? {}) as SourcePost & { preset?: string };
+  const bible = presetBible(source.preset, saved) ?? saved;
 
   const wb = new ExcelJS.Workbook();
   wb.creator = "ProfToko Dashboard — Re-Engine";
