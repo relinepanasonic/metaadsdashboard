@@ -377,7 +377,7 @@ export default function RadarBoard() {
                     </div>
                   </div>
                   {r.decode_error && !isOpen && <div className="px-3 pb-2 text-[11px] text-amber-300">{r.decode_error}</div>}
-                  {isOpen && r.decode && <DecodeCard d={r.decode} note={r.decode_error} />}
+                  {isOpen && r.decode && <DecodeCard d={r.decode} note={r.decode_error} onRedo={gemini && r.decode.mode !== "deep" ? () => decode(r) : undefined} redoing={busy === "decode:" + r.id} disabled={busy !== ""} />}
                 </div>
               );
             })}
@@ -394,7 +394,7 @@ export default function RadarBoard() {
   );
 }
 
-function DecodeCard({ d, note }: { d: Decoded; note: string | null }) {
+function DecodeCard({ d, note, onRedo, redoing, disabled }: { d: Decoded; note: string | null; onRedo?: () => void; redoing?: boolean; disabled?: boolean }) {
   const rows: [string, string][] = [
     ["Hook formula", d.hookType], ["First 3 seconds", d.firstThreeSeconds], ["Structure", d.structure], ["Spoken words", d.transcript],
     ["On-screen text", d.onScreenText], ["CTA", d.cta], ["Pacing", d.pacing], ["Audio", d.audio], ["Why it worked", d.why], ["Reusable pattern", d.pattern], ["Keep", d.keep], ["Change", d.vary],
@@ -405,6 +405,11 @@ function DecodeCard({ d, note }: { d: Decoded; note: string | null }) {
         {d.mode === "deep" ? "The AI watched the video." : d.mode === "lite" ? "The AI read the cover image and caption (no video), so spoken words are not available." : "The AI read the caption only."}
         {note ? ` ${note}` : ""}
       </div>
+      {onRedo && (
+        <button type="button" onClick={onRedo} disabled={disabled} className="mb-3 inline-flex items-center gap-1 rounded-lg bg-cyan-500/20 px-3 py-1.5 text-[11px] font-bold text-cyan-100 hover:bg-cyan-500/30 disabled:opacity-40">
+          {redoing ? <Loader2 size={12} className="animate-spin" /> : <Eye size={12} />} {redoing ? "Watching the video…" : "Decode again with video"}
+        </button>
+      )}
       <dl className="grid gap-2.5 sm:grid-cols-2">
         {rows.filter(([, v]) => v && !/^tidak tersedia/i.test(v)).map(([k, v]) => (
           <div key={k} className="rounded-lg bg-white/[0.04] p-2.5">

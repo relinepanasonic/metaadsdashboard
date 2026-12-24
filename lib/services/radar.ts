@@ -159,6 +159,8 @@ export async function decodeReel(reelId: string): Promise<{ ok: boolean; decoded
       }
     } else if (!reel.media_url) {
       notes.push("Instagram gave no video link for this Reel (licensed audio or downloads off); used the cover image instead.");
+    } else {
+      notes.push("Could not download the video (link expired or file over 18 MB); used the cover image instead.");
     }
   }
 
