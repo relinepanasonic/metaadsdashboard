@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { MISS_PAN_BIBLE } from "@/lib/reengine/missPanBible";
+import { PROF_TOKO_BIBLE } from "@/lib/reengine/profTokoBible";
 import type { BibleBlocks, BibleGuest, BibleOutfit, BibleProduct, SeriesBible } from "@/lib/reengine/types";
 
 const inputCls = "w-full rounded-lg border border-white/[0.12] bg-[#0b0e14] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-cyan-500/50 focus:outline-none [color-scheme:dark]";
@@ -92,6 +93,11 @@ export default function BibleEditor({ clientId, clientName, initial, onSaved }: 
         <p className="mt-2 max-w-[640px] text-xs leading-relaxed text-slate-400">
           The Series Bible holds everything that must stay identical in every video: the host&apos;s look, the apartment, each product&apos;s physical profile, the guest characters and the rules. The Re-Engine pastes these word for word into every prompt, so only the story changes.
         </p>
+        {/prof\s*toko/i.test(clientName) && (
+          <button type="button" onClick={() => change(structuredClone(PROF_TOKO_BIBLE))} className="mr-3 mt-4 rounded-lg bg-emerald-500/20 px-4 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/30">
+            Start with Prof Herland &amp; Nico
+          </button>
+        )}
         <button type="button" onClick={() => change(structuredClone(MISS_PAN_BIBLE))} className="mt-4 rounded-lg bg-cyan-500/20 px-4 py-2 text-xs font-bold text-cyan-200 hover:bg-cyan-500/30" style={{ boxShadow: "inset 0 0 0 1px rgba(34,211,238,0.4)" }}>
           Load the Miss Pan template (from your Excel)
         </button>

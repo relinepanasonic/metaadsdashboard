@@ -311,9 +311,15 @@ export default function ReEngine() {
               <span>
                 <b className="text-slate-200">Quick mode.</b> The AI copies the structure of the Reel you pick and writes new scripts, captions and Google Flow prompts. Nothing to set up. The prompts ask Flow to keep the person from your reference photo.
               </span>
-              <button type="button" onClick={loadTemplate} disabled={loadingTemplate} className="ml-auto shrink-0 text-[11px] font-semibold text-slate-500 hover:text-slate-300 disabled:opacity-50" title="Optional: fixes one character, one apartment and exact product looks in every prompt">
+              {/prof\s*toko/i.test(clientName) ? (
+                <button type="button" onClick={() => setTab("bible")} className="ml-auto shrink-0 text-[11px] font-bold text-emerald-300 hover:text-emerald-200">
+                  Set up Prof Herland &amp; Nico
+                </button>
+              ) : (
+                <button type="button" onClick={loadTemplate} disabled={loadingTemplate} className="ml-auto shrink-0 text-[11px] font-semibold text-slate-500 hover:text-slate-300 disabled:opacity-50" title="Optional: fixes one character, one apartment and exact product looks in every prompt">
                 {loadingTemplate ? "Saving…" : "Optional: use the Miss Pan Series Bible"}
               </button>
+              )}
             </div>
           )}
           {error && (
