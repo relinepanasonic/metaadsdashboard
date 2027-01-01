@@ -5,6 +5,7 @@ import { runAllAutopilots } from "@/lib/services/autopilot";
 import { runRadarAgent } from "@/lib/services/radar";
 import { runMaintenance } from "@/lib/services/mediaArchive";
 import { runNetworkWarmupCron } from "@/lib/services/networkWarmup";
+import { runMetaAutoRulesCron } from "@/lib/services/metaAdDoctor";
 
 export const maxDuration = 300;
 
@@ -89,9 +90,12 @@ export async function GET(req: NextRequest) {
     ? await runNetworkWarmupCron({ budgetMs: Math.min(150_000, leftForNetwork - 25_000), concurrency: 5 }).catch((e) => [{ domain: "network", ok: false, error: String(e) }])
     : [];
 
+  // Meta Ads Auto-Pilot rules (runs ONLY for workspaces with auto_execute = true).
+  const metaRules = await runMetaAutoRulesCron().catch((e) => [{ client: "meta-rules", executed: 0, actions: [String(e)] }]);
+
   // The Viral Radar agent (accounts with the weekly agent switched on, once a week each) uses whatever time is left.
   const left = 285_000 - (Date.now() - startedAt);
   const radar = left > 40_000 ? await runRadarAgent({ budgetMs: left - 25_000 }).catch((e) => [{ account: "radar", collected: 0, decoded: 0, brief: false, errors: [String(e)] }]) : [];
 
-  return NextResponse.json({ ok: true, results, autopilot, storage, networkWarmup, radar });
+  return NextResponse.json({ ok: true, results, autopilot, storage, networkWarmup, metaRules, radar });
 }

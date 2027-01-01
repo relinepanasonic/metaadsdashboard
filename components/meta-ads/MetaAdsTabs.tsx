@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Megaphone, Users2, Users } from "lucide-react";
+import { LayoutDashboard, Megaphone, Users2, Users, Activity } from "lucide-react";
 
 const TABS = [
   { href: "/meta-ads", label: "Dashboard", icon: LayoutDashboard },
   { href: "/meta-ads/campaigns", label: "Campaigns", icon: Megaphone },
+  { href: "/meta-ads/ad-doctor", label: "Ad Doctor & Rules", icon: Activity },
   { href: "/meta-ads/audience", label: "Audience", icon: Users2 },
   { href: "/meta-ads/leads", label: "Leads", icon: Users },
 ];
