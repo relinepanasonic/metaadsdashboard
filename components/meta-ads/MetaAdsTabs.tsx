@@ -9,7 +9,7 @@ const TABS = [
   { href: "/meta-ads/campaigns", label: "Campaigns", icon: Megaphone },
   { href: "/meta-ads/ad-doctor", label: "Ad Doctor & Rules", icon: Activity },
   { href: "/meta-ads/audience", label: "Audience", icon: Users2 },
-  { href: "/meta-ads/leads", label: "Leads", icon: Users },
+  { href: "/meta-ads/leads", label: "WA Sales & Goals", icon: Users },
 ];
 
 export default function MetaAdsTabs({ clientView = false }: { clientView?: boolean }) {
