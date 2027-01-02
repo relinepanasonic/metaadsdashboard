@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import CustomSelect from "@/components/CustomSelect";
+import MoneyInput from "@/components/MoneyInput";
 import { formatIDR, formatNumber } from "@/lib/format";
 import type { AdDiagnosis, DiagnosedAd, WorkspaceAdTarget } from "@/lib/services/metaAdDoctor";
 
@@ -305,8 +306,8 @@ export default function AdDoctor() {
           </div>
           <div className="grid gap-3 sm:grid-cols-4">
             <div>
-              <span className={labelCls}>Target CPA / Lead (IDR)</span>
-              <input type="number" value={targetCpa} onChange={(e) => setTargetCpa(e.target.value)} className={inputCls} />
+              <span className={labelCls}>Target CPA / Lead (Rp)</span>
+              <MoneyInput value={targetCpa} onChange={setTargetCpa} className={inputCls} />
             </div>
             <div>
               <span className={labelCls}>Target Min ROAS (Sales)</span>
@@ -364,7 +365,7 @@ export default function AdDoctor() {
 
         <button type="button" onClick={() => setDiagFilter("all")} className="glass-panel p-4 text-left hover:border-cyan-500/40">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Analyzed Spend</div>
-          <div className="mt-1 truncate text-xl font-black text-white">{formatIDR(summary.totalSpend)}</div>
+          <div className="mt-1 break-words text-base font-black tabular-nums text-white sm:text-xl">{formatIDR(summary.totalSpend)}</div>
           <div className="text-[11px] text-slate-500">{ads.length} ads inspected</div>
         </button>
       </div>

@@ -54,7 +54,7 @@ export default function SpendRevenueChart({ data }: { data: TimeseriesPoint[] })
         <Tooltip
           formatter={(value, name) =>
             name === "spend"
-              ? [formatIDR(Number(value) || 0, false), "Ad Spend"]
+              ? [formatIDR(Number(value) || 0), "Ad Spend"]
               : [formatNumber(Number(value) || 0), "Leads"]
           }
           labelStyle={{ color: "#e5e9f0" }}

@@ -79,7 +79,7 @@ export default function KeywordResearch({ results }: { results: KeywordMetric[] 
                       <span className="font-semibold" style={{ color: kdColor(k.difficulty) }}>{k.difficulty}</span>
                     </span>
                   </td>
-                  <td className="px-3 py-2.5 text-right text-slate-300">{formatIDR(k.cpcIDR, false)}</td>
+                  <td className="px-3 py-2.5 text-right text-slate-300">{formatIDR(k.cpcIDR)}</td>
                   <td className="px-3 py-2.5 text-center">
                     {k.audienceOverlap ? (
                       <span className="inline-flex items-center gap-1 rounded-md bg-cyan-500/15 px-2 py-0.5 text-[11px] font-semibold text-cyan-300">

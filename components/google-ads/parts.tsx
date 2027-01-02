@@ -15,7 +15,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { compactNumber, formatNumber } from "@/lib/format";
+import { compactNumber, formatNumber, groupThousands } from "@/lib/format";
 import type { Totals } from "@/lib/services/googleAdsStats";
 
 // ---------------------------------------------------------------- metrics --
@@ -28,7 +28,7 @@ export const convRate = (t: Totals) => (t.clicks > 0 ? t.conversions / t.clicks 
 
 export function makeMoney(currency: string) {
   const prefix = currency === "IDR" ? "Rp " : currency ? `${currency} ` : "";
-  return (n: number, compact = true) => prefix + (compact ? compactNumber(n) : Math.round(n).toLocaleString("en-US"));
+  return (n: number) => prefix + groupThousands(n);
 }
 
 export const pct = (f: number, dp = 1) => `${(f * 100).toFixed(dp)}%`;
@@ -199,7 +199,7 @@ export function TrendChart({ data, money }: { data: { date: string; cost: number
         <YAxis yAxisId="cost" tick={AXIS} axisLine={false} tickLine={false} tickFormatter={(v) => compactNumber(v as number)} width={52} />
         <YAxis yAxisId="conv" orientation="right" tick={AXIS} axisLine={false} tickLine={false} width={34} />
         <Tooltip
-          formatter={(v, name) => (name === "cost" ? [money(Number(v) || 0, false), "Spend"] : [dec(Number(v) || 0, 1), "Conversions"])}
+          formatter={(v, name) => (name === "cost" ? [money(Number(v) || 0), "Spend"] : [dec(Number(v) || 0, 1), "Conversions"])}
           labelStyle={{ color: "#e5e9f0" }}
           itemStyle={{ color: "#e5e9f0" }}
           contentStyle={{ background: "#0b0e14", border: "1px solid rgba(120,160,255,0.2)", borderRadius: 8 }}
@@ -230,7 +230,7 @@ export function ColumnChart({
         <YAxis yAxisId="cost" tick={AXIS} axisLine={false} tickLine={false} tickFormatter={(v) => compactNumber(v as number)} width={52} />
         <YAxis yAxisId="conv" orientation="right" tick={AXIS} axisLine={false} tickLine={false} width={34} />
         <Tooltip
-          formatter={(v, name) => (name === "cost" ? [money(Number(v) || 0, false), "Spend"] : [dec(Number(v) || 0, 1), "Conversions"])}
+          formatter={(v, name) => (name === "cost" ? [money(Number(v) || 0), "Spend"] : [dec(Number(v) || 0, 1), "Conversions"])}
           labelStyle={{ color: "#e5e9f0" }}
           itemStyle={{ color: "#e5e9f0" }}
           contentStyle={{ background: "#0b0e14", border: "1px solid rgba(120,160,255,0.2)", borderRadius: 8 }}

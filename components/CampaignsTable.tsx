@@ -330,12 +330,12 @@ export default function CampaignsTable({ mode = "admin" }: CampaignsTableProps) 
                       </div>
                     ) : <span className="text-slate-600">—</span>}
                   </td>
-                  <td className="px-3 py-2.5 text-right text-slate-300">{r.costPerResult > 0 ? formatIDR(r.costPerResult, false) : "—"}</td>
+                  <td className="px-3 py-2.5 text-right text-slate-300">{r.costPerResult > 0 ? formatIDR(r.costPerResult) : "—"}</td>
                   <td className="px-3 py-2.5 text-right text-slate-300">
-                    {r.dailyBudget > 0 ? <span>{formatIDR(r.dailyBudget, false)}<span className="text-[10px] text-slate-500"> /day</span></span>
-                      : r.lifetimeBudget > 0 ? formatIDR(r.lifetimeBudget, false) : "—"}
+                    {r.dailyBudget > 0 ? <span>{formatIDR(r.dailyBudget)}<span className="text-[10px] text-slate-500"> /day</span></span>
+                      : r.lifetimeBudget > 0 ? formatIDR(r.lifetimeBudget) : "—"}
                   </td>
-                  <td className="px-3 py-2.5 text-right font-medium text-slate-100">{r.spend > 0 ? formatIDR(r.spend, false) : "—"}</td>
+                  <td className="px-3 py-2.5 text-right font-medium text-slate-100">{r.spend > 0 ? formatIDR(r.spend) : "—"}</td>
                   <td className="px-3 py-2.5 text-right text-slate-300">{r.impressions > 0 ? formatNumber(r.impressions) : "—"}</td>
                   <td className="px-3 py-2.5 text-right text-slate-300">{r.reach > 0 ? formatNumber(r.reach) : "—"}</td>
                 </tr>
@@ -349,7 +349,7 @@ export default function CampaignsTable({ mode = "admin" }: CampaignsTableProps) 
                 <td className="px-3 py-2.5 text-right">{formatNumber(totals.results)}</td>
                 <td className="px-3 py-2.5"></td>
                 <td className="px-3 py-2.5"></td>
-                <td className="px-3 py-2.5 text-right">{formatIDR(totals.spend, false)}</td>
+                <td className="px-3 py-2.5 text-right">{formatIDR(totals.spend)}</td>
                 <td className="px-3 py-2.5 text-right">{formatNumber(totals.impressions)}</td>
                 <td className="px-3 py-2.5"></td>
               </tr>

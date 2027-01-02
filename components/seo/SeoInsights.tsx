@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ResponsiveContainer, ComposedChart, AreaChart, Area, Bar, BarChart, Line, LineChart, XAxis, YAxis, CartesianGrid, Tooltip, Legend, PieChart, Pie, Cell } from "recharts";
 import Panel from "@/components/Panel";
-import { compactNumber, formatNumber } from "@/lib/format";
+import { compactNumber, formatNumber, groupThousands } from "@/lib/format";
 import type { MonthlyRow } from "./MonthlyTrendChart";
 
 interface DailyRow { date: string; clicks: number; impressions: number; ctr: number; position: number }
@@ -28,7 +28,7 @@ const TIP = { contentStyle: { background: "#0b0e14", border: "1px solid rgba(120
 
 const mLabel = (ym: string) => { const [y, m] = ym.split("-").map(Number); return new Date(y, m - 1, 1).toLocaleDateString("en-US", { month: "short", year: "2-digit" }); };
 const dLabel = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
-const money = (n: number, cur = "IDR") => (cur === "IDR" ? "Rp " + (n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : Math.round(n)) : `${cur} ${Math.round(n).toLocaleString("en-US")}`);
+const money = (n: number, cur = "IDR") => `${cur === "IDR" ? "Rp" : cur} ${groupThousands(n)}`;
 const shortPath = (u: string) => { try { const x = new URL(u); return (x.pathname === "/" ? x.hostname : x.pathname).replace(/\/$/, "").slice(0, 38) || u; } catch { return u.slice(0, 38); } };
 const empty = (t: string) => <div className="grid h-full place-items-center px-4 text-center text-xs text-slate-500">{t}</div>;
 
@@ -217,7 +217,7 @@ export default function SeoInsights({ siteId, daily, monthly, isClient }: { site
                         <CartesianGrid stroke={GRID} vertical={false} />
                         <XAxis dataKey="label" tick={TICK} axisLine={false} tickLine={false} />
                         <YAxis yAxisId="c" tick={TICK} axisLine={false} tickLine={false} width={36} tickFormatter={(v) => compactNumber(v as number)} />
-                        <YAxis yAxisId="m" orientation="right" tick={TICK} axisLine={false} tickLine={false} width={44} tickFormatter={(v) => money(v as number, cur)} />
+                        <YAxis yAxisId="m" orientation="right" tick={TICK} axisLine={false} tickLine={false} width={44} tickFormatter={(v) => compactNumber(v as number)} />
                         <Tooltip {...TIP} formatter={(v, n) => (n === "Ads cost" ? [money(Number(v), cur), n] : [formatNumber(Number(v)), n])} />
                         <Legend verticalAlign="top" align="right" iconType="circle" wrapperStyle={{ fontSize: 12, color: "#9fb0d0" }} />
                         <Bar yAxisId="c" dataKey="organic" name="Organic clicks" fill={C.cyan} radius={[4, 4, 0, 0]} barSize={14} />

@@ -274,7 +274,7 @@ function Overview({ stats, money, cmpLabel, onOpenInsights }: { stats: GoogleSta
         {card("Clicks", formatNumber(t.clicks), MousePointerClick, "cyan", d(t.clicks, p?.clicks))}
         {card("Impressions", formatNumber(t.impressions), Eye, "blue", d(t.impressions, p?.impressions))}
         {card("CTR", pct(ctr(t), 2), Percent, "violet", d(ctr(t), p ? ctr(p) : undefined))}
-        {card("Avg. CPC", t.clicks > 0 ? money(cpc(t), false) : "—", Gauge, "magenta", d(cpc(t), p ? cpc(p) : undefined, true))}
+        {card("Avg. CPC", t.clicks > 0 ? money(cpc(t)) : "—", Gauge, "magenta", d(cpc(t), p ? cpc(p) : undefined, true))}
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -338,7 +338,7 @@ function perfCols<T extends Totals>(money: (n: number, c?: boolean) => string): 
     { key: "impr", label: "Impr.", align: "right", sort: (r) => r.impressions, render: (r) => formatNumber(r.impressions) },
     { key: "clicks", label: "Clicks", align: "right", sort: (r) => r.clicks, render: (r) => formatNumber(r.clicks) },
     { key: "ctr", label: "CTR", align: "right", sort: (r) => ctr(r), render: (r) => pct(ctr(r), 2) },
-    { key: "cpc", label: "CPC", align: "right", sort: (r) => cpc(r), render: (r) => (r.clicks > 0 ? money(cpc(r), false) : "—") },
+    { key: "cpc", label: "CPC", align: "right", sort: (r) => cpc(r), render: (r) => (r.clicks > 0 ? money(cpc(r)) : "—") },
     { key: "conv", label: "Conv.", align: "right", sort: (r) => r.conversions, render: (r) => dec(r.conversions, 1) },
     { key: "cvr", label: "Conv. rate", align: "right", sort: (r) => convRate(r), render: (r) => pct(convRate(r), 2) },
     { key: "cpa", label: "CPA", align: "right", sort: (r) => (r.conversions > 0 ? cpa(r) : Infinity), render: (r) => (r.conversions > 0 ? money(cpa(r)) : "—") },

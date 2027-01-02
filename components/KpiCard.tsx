@@ -49,7 +49,7 @@ export default function KpiCard({
         </span>
       </div>
       <div
-        className="mt-3 text-2xl font-black tracking-tight sm:text-[28px]"
+        className={`mt-3 break-words font-black tracking-tight ${value.length > 9 ? "text-base tabular-nums sm:text-xl" : "text-2xl sm:text-[28px]"}`}
         style={{ color: a.text, textShadow: `0 0 16px ${a.glow}` }}
       >
         {value}

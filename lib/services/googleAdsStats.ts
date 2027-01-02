@@ -252,7 +252,7 @@ export async function loadGoogleStats(customerId: string, rangeIn: DateRangeInpu
 function buildInsights(s: GoogleStats, campRows: CampDailyRow[]): Insight[] {
   const out: Insight[] = [];
   const { totals, prev, campaigns, items, segments } = s;
-  const money = (n: number) => `${s.account.currency ? s.account.currency + " " : ""}${fmt(n)}`;
+  const money = (n: number) => `${s.account.currency === "IDR" ? "Rp " : s.account.currency ? s.account.currency + " " : ""}${fmt(n)}`;
 
   if (totals.cost === 0) {
     out.push({ severity: "warning", title: "No spend in this period", detail: "Nothing was spent in the selected dates. Check that campaigns are enabled, billing is active and budgets are set." });

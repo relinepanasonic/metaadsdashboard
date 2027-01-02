@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import CustomSelect from "@/components/CustomSelect";
+import MoneyInput from "@/components/MoneyInput";
 import { formatIDR, formatNumber } from "@/lib/format";
 import { DEFAULT_SUCCESS_STAGE, isFromAd, isSuccessStage, pipelineNumbers, stageLabel, SUCCESS_STAGES } from "@/lib/waSales/pipeline";
 
@@ -421,7 +422,7 @@ export default function WaSalesHub() {
 
         <div className="glass-panel p-4 sm:p-5">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">WA Sales ({days}d)</div>
-          <div className="mt-1.5 truncate text-xl font-black text-white sm:text-2xl">{formatIDR(metrics.revenue)}</div>
+          <div className="mt-1.5 break-words text-base font-black tabular-nums text-white sm:text-xl xl:text-2xl">{formatIDR(metrics.revenue)}</div>
           <div className="mt-1 text-[11px] text-slate-500">{metrics.goalPct}% of monthly goal</div>
         </div>
 
@@ -435,7 +436,7 @@ export default function WaSalesHub() {
 
         <div className="glass-panel p-4 sm:p-5">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Meta Spend ({days}d)</div>
-          <div className="mt-1.5 truncate text-xl font-black text-white sm:text-2xl">{formatIDR(adSpend)}</div>
+          <div className="mt-1.5 break-words text-base font-black tabular-nums text-white sm:text-xl xl:text-2xl">{formatIDR(adSpend)}</div>
           <div className="mt-1 text-[11px] text-slate-500">{clientName || "Workspace"}</div>
         </div>
       </div>
@@ -480,7 +481,7 @@ export default function WaSalesHub() {
           </div>
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Cost per Success</div>
-            <div className="mt-1 truncate text-xl font-black text-white sm:text-2xl">
+            <div className="mt-1 break-words text-base font-black tabular-nums text-white sm:text-xl xl:text-2xl">
               {metrics.costPerSuccess > 0 ? formatIDR(Math.round(metrics.costPerSuccess)) : "—"}
             </div>
             <div className="mt-1 text-[11px] text-slate-500">Meta spend ÷ successes</div>
@@ -563,8 +564,8 @@ export default function WaSalesHub() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <label className={labelCls}>Monthly Revenue Goal (IDR)</label>
-                <input type="number" value={monthlyRev} onChange={(e) => setMonthlyRev(e.target.value)} className={inputCls} />
+                <label className={labelCls}>Monthly Revenue Goal (Rp)</label>
+                <MoneyInput value={monthlyRev} onChange={setMonthlyRev} className={inputCls} />
               </div>
               <div>
                 <label className={labelCls}>Estimated WA Closing Rate (%)</label>
@@ -572,7 +573,7 @@ export default function WaSalesHub() {
               </div>
               <div>
                 <label className={labelCls}>Avg. Order Value (0 = Auto Catalog)</label>
-                <input type="number" value={customAov} onChange={(e) => setCustomAov(e.target.value)} className={inputCls} />
+                <MoneyInput value={customAov} onChange={setCustomAov} className={inputCls} />
                 <p className="mt-1 text-[11px] text-slate-500">
                   {metrics.catalogAvgPrice > 0
                     ? `Catalog avg: ${formatIDR(metrics.catalogAvgPrice)}`
@@ -661,8 +662,8 @@ export default function WaSalesHub() {
                 <input value={pSku} onChange={(e) => setPSku(e.target.value)} placeholder="OPT-PRO" className={inputCls} />
               </div>
               <div className="sm:col-span-3">
-                <label className={labelCls}>Price (IDR)</label>
-                <input type="number" value={pPrice} onChange={(e) => setPPrice(e.target.value)} placeholder="2500000" className={inputCls} />
+                <label className={labelCls}>Price (Rp)</label>
+                <MoneyInput value={pPrice} onChange={setPPrice} placeholder="2,500,000" className={inputCls} />
               </div>
               <div className="sm:col-span-1">
                 <label className={labelCls}>Margin %</label>
@@ -807,8 +808,8 @@ export default function WaSalesHub() {
                 />
               </div>
               <div className="sm:col-span-3">
-                <label className={labelCls}>Total Amount (IDR)</label>
-                <input type="number" value={dAmount} onChange={(e) => setDAmount(e.target.value)} placeholder="1500000" className={inputCls} />
+                <label className={labelCls}>Total Amount (Rp)</label>
+                <MoneyInput value={dAmount} onChange={setDAmount} placeholder="1,500,000" className={inputCls} />
               </div>
               <div className="sm:col-span-3">
                 <label className={labelCls}>Customer Name</label>

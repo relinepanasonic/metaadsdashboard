@@ -6,6 +6,7 @@
 // targets, and safely executes PAUSE / ACTIVATE / SCALE BUDGET actions.
 // ============================================================================
 
+import { formatIDR } from "@/lib/format";
 import { db } from "@/lib/supabase/db";
 import { loadClientResolver, type DateRange } from "./metaCampaigns";
 import { autoPilotAccountIds } from "./metaBusiness";
@@ -213,13 +214,13 @@ export function diagnoseAd(
     return {
       diagnosis: "bleeder",
       diagnosisLabel: "Bleeder (Kill)",
-      diagnosisNote: `Spent Rp ${ad.spend.toLocaleString("id-ID")} (≥ ${target.kill_spend_multiplier}× target CPA) with 0 results.`,
+      diagnosisNote: `Spent ${formatIDR(ad.spend)} (≥ ${target.kill_spend_multiplier}× target CPA) with 0 results.`,
       recommendation: {
         type: "PAUSE_AD",
         label: "Pause Ad",
         objectId: ad.id,
         objectType: "ad",
-        reason: `Spent Rp ${ad.spend.toLocaleString("id-ID")} with 0 results (limit Rp ${Math.round(killSpend).toLocaleString("id-ID")}).`,
+        reason: `Spent ${formatIDR(ad.spend)} with 0 results (limit ${formatIDR(killSpend)}).`,
       },
     };
   }
@@ -228,13 +229,13 @@ export function diagnoseAd(
     return {
       diagnosis: "bleeder",
       diagnosisLabel: "High CPA (Kill)",
-      diagnosisNote: `CPA Rp ${ad.cpa.toLocaleString("id-ID")} is ${Math.round((ad.cpa / targetCpa) * 100)}% of your Rp ${targetCpa.toLocaleString("id-ID")} target.`,
+      diagnosisNote: `CPA ${formatIDR(ad.cpa)} is ${Math.round((ad.cpa / targetCpa) * 100)}% of your ${formatIDR(targetCpa)} target.`,
       recommendation: {
         type: "PAUSE_AD",
         label: "Pause Ad",
         objectId: ad.id,
         objectType: "ad",
-        reason: `CPA Rp ${ad.cpa.toLocaleString("id-ID")} exceeds 135% of target CPA (Rp ${targetCpa.toLocaleString("id-ID")}).`,
+        reason: `CPA ${formatIDR(ad.cpa)} exceeds 135% of target CPA (${formatIDR(targetCpa)}).`,
       },
     };
   }
@@ -274,7 +275,7 @@ export function diagnoseAd(
       diagnosisLabel: "Winner (Scale)",
       diagnosisNote: beatsRoas
         ? `Strong ${ad.roas.toFixed(2)}× ROAS (target ${target.min_roas}×) with ${ad.results} ${ad.resultLabel}.`
-        : `${ad.results} ${ad.resultLabel} at Rp ${ad.cpa.toLocaleString("id-ID")} CPA (under Rp ${targetCpa.toLocaleString("id-ID")} target).`,
+        : `${ad.results} ${ad.resultLabel} at ${formatIDR(ad.cpa)} CPA (under ${formatIDR(targetCpa)} target).`,
       recommendation: budgetTarget
         ? {
             type: "SCALE_BUDGET",
@@ -491,7 +492,7 @@ export async function runMetaAutoRulesCron(): Promise<{ client: string; executed
         } else if (ad.recommendation.type === "SCALE_BUDGET" && ad.recommendation.proposedBudget && !scaledBudgetIds.has(ad.recommendation.objectId)) {
           scaledBudgetIds.add(ad.recommendation.objectId);
           await setMetaDailyBudget(ad.recommendation.objectId, ad.recommendation.proposedBudget);
-          actions.push(`SCALED "${ad.adsetName || ad.campaignName}" -> Rp ${ad.recommendation.proposedBudget.toLocaleString("id-ID")}`);
+          actions.push(`SCALED "${ad.adsetName || ad.campaignName}" -> ${formatIDR(ad.recommendation.proposedBudget)}`);
           await db.from("meta_rule_actions_log").insert({
             client_id: t.client_id,
             client_name: t.client_name,

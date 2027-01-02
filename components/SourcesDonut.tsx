@@ -44,7 +44,7 @@ export default function SourcesDonut({ data }: { data: SourceSlice[] }) {
               formatter={(value, _name, item) => {
                 const v = Number(value) || 0;
                 const slice = (item?.payload ?? {}) as Partial<SourceSlice>;
-                return [`${formatIDR(v, false)} (${formatPct(v / total)})`, slice.label ?? ""];
+                return [`${formatIDR(v)} (${formatPct(v / total)})`, slice.label ?? ""];
               }}
             />
           </PieChart>
@@ -53,7 +53,7 @@ export default function SourcesDonut({ data }: { data: SourceSlice[] }) {
         {/* Center label */}
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
           <span className="text-[10px] uppercase tracking-wider text-slate-400">Total Spend</span>
-          <span className="neon-text-cyan text-lg font-black">{formatIDR(total)}</span>
+          <span className="neon-text-cyan text-sm font-black tabular-nums">{formatIDR(total)}</span>
         </div>
       </div>
 

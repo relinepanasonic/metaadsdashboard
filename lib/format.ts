@@ -1,10 +1,22 @@
 // Display formatters (IDR currency, compact numbers, percentages).
 
-export function formatIDR(n: number, compact = true): string {
-  if (compact) {
-    return "Rp " + compactNumber(n);
-  }
-  return "Rp " + Math.round(n).toLocaleString("en-US");
+// Every Rupiah amount in the app is written by this function, in full: "Rp 4,500,000".
+// To switch to dots ("Rp 4.500.000"), change MONEY_LOCALE to "id-ID".
+export const MONEY_LOCALE = "en-US";
+
+export function groupThousands(n: number): string {
+  return Math.round(n).toLocaleString(MONEY_LOCALE);
+}
+
+export function formatIDR(n: number): string {
+  return "Rp " + groupThousands(n);
+}
+
+// The whole Rupiah in a money box, digits only: "Rp 4.500.000" -> "4500000". Empty stays empty.
+// A pasted amount can end in cents ("4,500,000.00"); those are dropped, not read as more digits.
+export function moneyDigits(text: string, pasted = false): string {
+  const t = pasted ? text.trim().replace(/[.,]\d{1,2}$/, "") : text;
+  return t.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
 }
 
 export function compactNumber(n: number): string {

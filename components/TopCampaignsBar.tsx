@@ -50,7 +50,7 @@ export default function TopCampaignsBar({ data }: { data: CampaignRow[] }) {
         />
         <Tooltip
           cursor={{ fill: "rgba(120,160,255,0.06)" }}
-          formatter={(value) => [formatIDR(Number(value) || 0, false), "Spend"]}
+          formatter={(value) => [formatIDR(Number(value) || 0), "Spend"]}
         />
         <Bar dataKey="spend" radius={[0, 6, 6, 0]} barSize={16}>
           {rows.map((r) => (

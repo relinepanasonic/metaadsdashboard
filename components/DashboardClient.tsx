@@ -192,7 +192,7 @@ export default function DashboardClient() {
             <>
               <KpiCard label="Total Spend" value={formatIDR(data.kpis.totalSpend)} icon={Wallet} accent="magenta" />
               <KpiCard label="Leads" value={formatNumber(data.kpis.leads)} icon={MessageCircle} accent="cyan" />
-              <KpiCard label="Cost / Lead" value={formatIDR(data.kpis.costPerLead, false)} icon={Target} accent="violet" />
+              <KpiCard label="Cost / Lead" value={formatIDR(data.kpis.costPerLead)} icon={Target} accent="violet" />
               <KpiCard label="CTR" value={formatPct(data.kpis.ctr)} icon={Percent} accent="blue" />
             </>
           )}
@@ -237,7 +237,7 @@ export default function DashboardClient() {
         <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
           <MiniStat label="Impressions" value={formatNumber(data.kpis.impressions)} />
           <MiniStat label="Clicks" value={formatNumber(data.kpis.clicks)} />
-          <MiniStat label="Avg CPC" value={formatIDR(data.kpis.cpc, false)} />
+          <MiniStat label="Avg CPC" value={formatIDR(data.kpis.cpc)} />
           <MiniStat label="Lead Conv. Rate" value={data.kpis.clicks > 0 ? formatPct(data.kpis.leads / data.kpis.clicks) : "—"} />
         </div>
       )}

@@ -39,7 +39,7 @@ export default function ClientOverview({ clientName }: { clientName: string }) {
       <div className="mb-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
         <KpiCard label="Total Spend" value={formatIDR(totals.spend)} icon={Wallet} accent="magenta" />
         <KpiCard label="Results" value={formatNumber(totals.results)} icon={MessageCircle} accent="cyan" />
-        <KpiCard label="Cost / Result" value={costPerResult > 0 ? formatIDR(costPerResult, false) : "—"} icon={Target} accent="violet" />
+        <KpiCard label="Cost / Result" value={costPerResult > 0 ? formatIDR(costPerResult) : "—"} icon={Target} accent="violet" />
         <KpiCard label="Impressions" value={formatNumber(totals.impressions)} icon={Eye} accent="blue" />
       </div>
 
