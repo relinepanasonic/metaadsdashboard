@@ -20,7 +20,7 @@ import { useWorkspace } from "@/components/WorkspaceProvider";
 import CustomSelect from "@/components/CustomSelect";
 import MoneyInput from "@/components/MoneyInput";
 import { formatIDR, formatNumber } from "@/lib/format";
-import type { AdDiagnosis, DiagnosedAd, WorkspaceAdTarget } from "@/lib/services/metaAdDoctor";
+import type { AdDiagnosis, DiagnosedAd, WorkspaceAdTarget } from "@/lib/meta/adRules";
 
 interface ActionLogRow {
   id: string;
@@ -32,12 +32,21 @@ interface ActionLogRow {
   created_at: string;
 }
 
+interface PlanRow {
+  id: string;
+  name: string;
+  type: "PAUSE_AD" | "SCALE_BUDGET";
+  reason: string;
+  blocked: string | null;
+}
+
 const DIAG_STYLE: Record<AdDiagnosis, { cls: string }> = {
   winner: { cls: "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-400/35" },
   bleeder: { cls: "bg-rose-500/15 text-rose-300 ring-1 ring-rose-400/35" },
   fatigued: { cls: "bg-amber-500/15 text-amber-300 ring-1 ring-amber-400/35" },
   hook_problem: { cls: "bg-yellow-500/15 text-yellow-200 ring-1 ring-yellow-400/30" },
   offer_problem: { cls: "bg-fuchsia-500/15 text-fuchsia-300 ring-1 ring-fuchsia-400/30" },
+  clicks_only: { cls: "bg-orange-500/15 text-orange-300 ring-1 ring-orange-400/30" },
   learning: { cls: "bg-cyan-500/15 text-cyan-300" },
   paused: { cls: "bg-white/[0.06] text-slate-500" },
 };
@@ -70,12 +79,18 @@ export default function AdDoctor() {
   // Editable target form state
   const [targetCpa, setTargetCpa] = useState("20000");
   const [minRoas, setMinRoas] = useState("3.0");
-  const [killMult, setKillMult] = useState("2.0");
+  const [killMult, setKillMult] = useState("3");
   const [maxFreq, setMaxFreq] = useState("3.5");
   const [scalePct, setScalePct] = useState("20");
   const [minHook, setMinHook] = useState("25");
   const [minCtr, setMinCtr] = useState("1.2");
+  const [monthlyLimit, setMonthlyLimit] = useState("0");
+  const [dailyLimit, setDailyLimit] = useState("0");
   const [autoExecute, setAutoExecute] = useState(false);
+  const [needsLimits, setNeedsLimits] = useState(false); // migration 0052 not run yet
+  const [budget, setBudget] = useState<{ spent: number; daily: number; projected: number } | null>(null);
+  const [plan, setPlan] = useState<{ warning: string | null; actions: PlanRow[] } | null>(null);
+  const [planning, setPlanning] = useState(false);
 
   const clientId = ws.workspaceId;
   const clientName = ws.workspace?.name ?? "";
@@ -93,6 +108,7 @@ export default function AdDoctor() {
       setAds((res.ads ?? []) as DiagnosedAd[]);
       setLogs((res.logs ?? []) as ActionLogRow[]);
       setNeedsMigration(Boolean(res.needsMigration));
+      setBudget(res.budget ?? null);
       const t = res.target as WorkspaceAdTarget | undefined;
       if (t) {
         setTargetCpa(String(t.target_cpa_idr));
@@ -102,6 +118,9 @@ export default function AdDoctor() {
         setScalePct(String(t.scale_step_pct));
         setMinHook(String(t.min_hook_rate));
         setMinCtr(String(t.min_ctr));
+        setMonthlyLimit(String(Number(t.monthly_budget_idr) || 0));
+        setDailyLimit(String(Number(t.max_daily_budget_idr) || 0));
+        setNeedsLimits(t.max_daily_budget_idr === undefined);
         setAutoExecute(Boolean(t.auto_execute));
       }
     } catch (e) {
@@ -129,11 +148,13 @@ export default function AdDoctor() {
           client_name: clientName,
           target_cpa_idr: Number(targetCpa) || 20000,
           min_roas: Number(minRoas) || 3,
-          kill_spend_multiplier: Number(killMult) || 2,
+          kill_spend_multiplier: Number(killMult) || 3,
           max_frequency: Number(maxFreq) || 3.5,
           scale_step_pct: Number(scalePct) || 20,
           min_hook_rate: Number(minHook) || 25,
           min_ctr: Number(minCtr) || 1.2,
+          monthly_budget_idr: Number(monthlyLimit) || 0,
+          max_daily_budget_idr: Number(dailyLimit) || 0,
           auto_execute: nextAuto,
         }),
       }).then((r) => r.json());
@@ -148,6 +169,23 @@ export default function AdDoctor() {
       setToast({ ok: false, text: (e as Error).message });
     } finally {
       setSavingTargets(false);
+    }
+  }
+
+  useEffect(() => setPlan(null), [clientId]);
+
+  async function previewAutoPilot() {
+    setPlanning(true);
+    setToast(null);
+    try {
+      const p = new URLSearchParams({ plan: "1", clientId, clientName });
+      const res = await fetch(`/api/meta/ad-doctor?${p}`, { cache: "no-store" }).then((r) => r.json());
+      if (!res.ok) throw new Error(res.error || "Could not check");
+      setPlan({ warning: res.warning, actions: res.actions as PlanRow[] });
+    } catch (e) {
+      setToast({ ok: false, text: (e as Error).message });
+    } finally {
+      setPlanning(false);
     }
   }
 
@@ -235,7 +273,12 @@ export default function AdDoctor() {
         <button
           type="button"
           onClick={() => {
-            if (!autoExecute && !window.confirm(`Turn ON Auto-Pilot for ${clientName}?\n\nEvery morning at 09:00 WIB, the system will automatically PAUSE bleeders (≥ ${killMult}× target CPA with 0 results) and SCALE winners by +${scalePct}%.`)) return;
+            if (!autoExecute && !(Number(monthlyLimit) > 0)) {
+              setShowTargets(true);
+              setToast({ ok: false, text: "Set a monthly budget limit in Rules & Targets before turning Auto-Pilot on." });
+              return;
+            }
+            if (!autoExecute && !window.confirm(`Turn ON Auto-Pilot for ${clientName}?\n\nEvery morning at 09:00 WIB, it will:\n• PAUSE ads that spent ${killMult}× the target with 0 results, or cost over 135% of the target\n• RAISE budgets of proven winners by ${scalePct}%, at most every 3 days\n\nIt never raises a budget if the month would go over ${formatIDR(Number(monthlyLimit) || 0)}. It does not stop ads when that limit is reached.`)) return;
             saveTargets(!autoExecute);
           }}
           disabled={savingTargets || needsMigration || !clientId}
@@ -248,6 +291,17 @@ export default function AdDoctor() {
           {autoExecute ? <Bot size={13} /> : <ShieldCheck size={13} />}
           {autoExecute ? "Auto-Pilot: ON" : "Mode: Approval (Safe)"}
         </button>
+
+        {clientId && (
+          <button
+            type="button"
+            onClick={previewAutoPilot}
+            disabled={planning || needsMigration}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/[0.08] disabled:opacity-40"
+          >
+            {planning ? <Loader2 size={13} className="animate-spin" /> : <Bot size={13} />} Preview Auto-Pilot
+          </button>
+        )}
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <CustomSelect size="sm" className="min-w-[130px]" value={preset} onChange={setPreset} options={DATE_OPTIONS} />
@@ -276,6 +330,47 @@ export default function AdDoctor() {
             Run <strong>supabase/migrations/0041_meta_ad_doctor.sql</strong> in Supabase SQL Editor to save per-workspace KPI targets &amp; Auto-Pilot logs. Diagnostics still work live below!
           </span>
         </div>
+      )}
+
+      {!needsMigration && needsLimits && (
+        <div className="glass-panel flex items-start gap-3 p-4 text-xs text-amber-200" style={{ boxShadow: "inset 0 0 0 1px rgba(251,191,36,0.35)" }}>
+          <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-400" />
+          <span>
+            Run <strong>supabase/migrations/0052_safe_auto_pilot.sql</strong> in Supabase SQL Editor to save the budget limits and use Auto-Pilot.
+          </span>
+        </div>
+      )}
+
+      {budget && (budget.spent > 0 || budget.daily > 0) && (
+        <div className={`flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl px-4 py-3 text-xs ${Number(monthlyLimit) > 0 && budget.projected > Number(monthlyLimit) ? "bg-rose-500/10 text-rose-200" : "bg-white/[0.03] text-slate-400"}`}>
+          <span>Spent this month <strong className="text-white">{formatIDR(budget.spent)}</strong></span>
+          <span>Running budgets <strong className="text-white">{formatIDR(budget.daily)}</strong> a day</span>
+          <span>Month will reach about <strong className="text-white">{formatIDR(budget.projected)}</strong></span>
+          <span>{Number(monthlyLimit) > 0 ? <>Limit <strong className="text-white">{formatIDR(Number(monthlyLimit))}</strong></> : "No monthly limit set"}</span>
+        </div>
+      )}
+
+      {plan && (
+        <section className="glass-panel p-5">
+          <h2 className="text-sm font-black text-white">What Auto-Pilot would do now</h2>
+          <p className="mt-1 text-xs text-slate-500">A preview from the last 7 days. Nothing has been changed.</p>
+          {plan.warning && <p className="mt-3 text-xs text-rose-300">{plan.warning}</p>}
+          {plan.actions.length === 0 ? (
+            <p className="mt-3 text-xs text-slate-400">Nothing to pause or raise today.</p>
+          ) : (
+            <ul className="mt-3 space-y-2 text-xs">
+              {plan.actions.map((a) => (
+                <li key={`${a.id}-${a.type}`} className="rounded-lg bg-white/[0.02] px-3 py-2">
+                  <span className={`font-bold ${a.blocked ? "text-slate-400" : a.type === "PAUSE_AD" ? "text-rose-300" : "text-emerald-300"}`}>
+                    {a.blocked ? "Leave" : a.type === "PAUSE_AD" ? "Pause" : "Raise budget"}
+                  </span>{" "}
+                  <span className="font-semibold text-white">{a.name}</span>
+                  <span className="text-slate-400"> · {a.blocked ? `${a.blocked} (${a.type === "PAUSE_AD" ? "pause" : "raise"}: ${a.reason})` : a.reason}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
 
       {toast && (
@@ -308,6 +403,14 @@ export default function AdDoctor() {
             <div>
               <span className={labelCls}>Target CPA / Lead (Rp)</span>
               <MoneyInput value={targetCpa} onChange={setTargetCpa} className={inputCls} />
+            </div>
+            <div>
+              <span className={labelCls}>Monthly Budget Limit (Rp)</span>
+              <MoneyInput value={monthlyLimit} onChange={setMonthlyLimit} className={inputCls} />
+            </div>
+            <div>
+              <span className={labelCls}>Max Daily / Ad Set (Rp, 0 = none)</span>
+              <MoneyInput value={dailyLimit} onChange={setDailyLimit} className={inputCls} />
             </div>
             <div>
               <span className={labelCls}>Target Min ROAS (Sales)</span>
@@ -352,7 +455,7 @@ export default function AdDoctor() {
             Bleeders / Fatigued <Flame size={13} className="text-rose-400" />
           </div>
           <div className="mt-1 text-2xl font-black text-rose-300">{summary.bleeders.length}</div>
-          <div className="text-[11px] text-slate-500">recommended to pause</div>
+          <div className="text-[11px] text-slate-500">pause or make a new version</div>
         </button>
 
         <button type="button" onClick={() => setDiagFilter("creative")} className="glass-panel p-4 text-left hover:border-amber-500/40">

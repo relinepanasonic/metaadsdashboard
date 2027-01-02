@@ -2,13 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/supabase/db";
 import { getCurrentUser, hasFullAccess } from "@/lib/auth/currentUser";
 import { usableAccountIds } from "@/lib/services/metaBusiness";
+import { DEFAULT_AD_TARGET, projectedMonth, scaleBlock, type WorkspaceAdTarget } from "@/lib/meta/adRules";
 import {
-  DEFAULT_AD_TARGET,
+  buildAutoPlan,
   fetchAdDiagnosticsForWorkspace,
+  fetchBudgetStatus,
+  recentActions,
   setMetaAdStatus,
   setMetaDailyBudget,
-  type WorkspaceAdTarget,
 } from "@/lib/services/metaAdDoctor";
+
+export const maxDuration = 60;
 
 async function requireStaff() {
   const me = await getCurrentUser();
@@ -52,7 +56,20 @@ export async function GET(req: NextRequest) {
       if (!lRes.error && lRes.data) logs = lRes.data;
     }
 
+    // ?plan=1: what Auto-Pilot would do now, without doing it. It covers every account, so full access only.
+    if (sp.get("plan")) {
+      if (!hasFullAccess(me.role)) return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
+      if (!clientId || needsMigration) return NextResponse.json({ ok: false, error: "Save the rules for this workspace first." }, { status: 400 });
+      const plan = await buildAutoPlan({ ...target, client_name: target.client_name || clientName });
+      return NextResponse.json({
+        ok: true,
+        warning: plan.warning,
+        actions: plan.actions.map((a) => ({ id: a.ad.id, name: a.ad.name, type: a.type, reason: a.reason, blocked: a.blocked })),
+      });
+    }
+
     const allowedAccounts = hasFullAccess(me.role) ? await usableAccountIds() : me.adAccountIds;
+    const budgetRun = clientName ? fetchBudgetStatus(allowedAccounts, clientName).catch(() => null) : Promise.resolve(null);
     const ads = await fetchAdDiagnosticsForWorkspace({
       accountIds: allowedAccounts,
       clientName: clientName || null,
@@ -60,7 +77,11 @@ export async function GET(req: NextRequest) {
       target,
     });
 
-    return NextResponse.json({ ok: true, target, ads, logs, needsMigration });
+    const budget = await budgetRun;
+    return NextResponse.json({
+      ok: true, target, ads, logs, needsMigration,
+      budget: budget && { spent: budget.spentThisMonth, daily: budget.dailyTotal, projected: projectedMonth(budget) },
+    });
   } catch (e) {
     return NextResponse.json({ ok: false, error: (e as Error).message || "Failed to load Ad Doctor" }, { status: 500 });
   }
@@ -76,6 +97,11 @@ export async function PUT(req: NextRequest) {
     const clientId = (body.client_id ?? "").trim();
     if (!clientId) return NextResponse.json({ ok: false, error: "Missing workspace client_id" }, { status: 400 });
 
+    const monthly = Math.max(0, Number(body.monthly_budget_idr ?? 0));
+    if (body.auto_execute && !(monthly > 0)) {
+      return NextResponse.json({ ok: false, error: "Set a monthly budget limit before turning Auto-Pilot on." }, { status: 400 });
+    }
+
     const row = {
       client_id: clientId,
       client_name: (body.client_name ?? "").trim(),
@@ -86,13 +112,17 @@ export async function PUT(req: NextRequest) {
       scale_step_pct: Math.min(30, Math.max(5, Math.round(Number(body.scale_step_pct ?? DEFAULT_AD_TARGET.scale_step_pct)))),
       min_hook_rate: Math.max(5, Number(body.min_hook_rate ?? DEFAULT_AD_TARGET.min_hook_rate)),
       min_ctr: Math.max(0.2, Number(body.min_ctr ?? DEFAULT_AD_TARGET.min_ctr)),
-      monthly_budget_idr: Math.max(0, Number(body.monthly_budget_idr ?? 0)),
+      monthly_budget_idr: monthly,
+      max_daily_budget_idr: Math.max(0, Number(body.max_daily_budget_idr ?? 0)),
       auto_execute: Boolean(body.auto_execute),
       updated_at: new Date().toISOString(),
     };
 
     const { data, error } = await db.from("meta_ad_targets").upsert(row, { onConflict: "client_id" }).select("*").single();
-    if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
+    if (error) {
+      const missing = /max_daily_budget_idr/.test(error.message);
+      return NextResponse.json({ ok: false, error: missing ? "Run supabase/migrations/0052_safe_auto_pilot.sql first." : error.message }, { status: 400 });
+    }
     return NextResponse.json({ ok: true, target: data });
   } catch (e) {
     return NextResponse.json({ ok: false, error: (e as Error).message || "Could not save targets" }, { status: 500 });
@@ -135,6 +165,14 @@ export async function POST(req: NextRequest) {
       if (!Number.isFinite(next) || next < 15000) {
         return NextResponse.json({ ok: false, error: "Invalid daily budget." }, { status: 400 });
       }
+      // The same limits as Auto-Pilot, checked here so a stale screen cannot get past them.
+      if (!db || !body.clientId) return NextResponse.json({ ok: false, error: "Missing workspace." }, { status: 400 });
+      const { data: saved, error: targetError } = await db.from("meta_ad_targets").select("*").eq("client_id", body.clientId).maybeSingle();
+      if (targetError) return NextResponse.json({ ok: false, error: targetError.message }, { status: 500 });
+      const target: WorkspaceAdTarget = { ...DEFAULT_AD_TARGET, client_id: body.clientId, client_name: body.clientName ?? "", ...(saved ?? {}) };
+      const [budget, log] = await Promise.all([fetchBudgetStatus(allowedAccounts, target.client_name || body.clientName || ""), recentActions(body.clientId)]);
+      const blocked = scaleBlock({ objectId, from: Number(body.currentBudget) || 0, to: next, target, budget, log });
+      if (blocked) return NextResponse.json({ ok: false, error: blocked }, { status: 409 });
       await setMetaDailyBudget(objectId, next);
     } else {
       return NextResponse.json({ ok: false, error: "Invalid action." }, { status: 400 });

@@ -20,6 +20,9 @@ export async function GET(req: NextRequest) {
   if (!db) return NextResponse.json({ ok: true, results: [] });
   const startedAt = Date.now();
 
+  // Meta Ads Auto-Pilot (only where auto_execute = true) starts first, so a slow job below can never cut it short.
+  const metaRulesRun = runMetaAutoRulesCron().catch((e) => [{ client: "meta-rules", executed: 0, actions: [String(e)] }]);
+
   // The daily autopilot (one blog post + one Threads post a day, where switched on) runs first.
   const autopilot = await runAllAutopilots().catch((e) => [{ key: "autopilot", ok: false, message: String(e) }]);
 
@@ -90,8 +93,7 @@ export async function GET(req: NextRequest) {
     ? await runNetworkWarmupCron({ budgetMs: Math.min(150_000, leftForNetwork - 25_000), concurrency: 5 }).catch((e) => [{ domain: "network", ok: false, error: String(e) }])
     : [];
 
-  // Meta Ads Auto-Pilot rules (runs ONLY for workspaces with auto_execute = true).
-  const metaRules = await runMetaAutoRulesCron().catch((e) => [{ client: "meta-rules", executed: 0, actions: [String(e)] }]);
+  const metaRules = await metaRulesRun;
 
   // The Viral Radar agent (accounts with the weekly agent switched on, once a week each) uses whatever time is left.
   const left = 285_000 - (Date.now() - startedAt);

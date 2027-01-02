@@ -6,8 +6,13 @@
 // targets, and safely executes PAUSE / ACTIVATE / SCALE BUDGET actions.
 // ============================================================================
 
-import { formatIDR } from "@/lib/format";
 import { db } from "@/lib/supabase/db";
+import {
+  adResult, diagnoseAd, planAutoPilot,
+  type AdDiagnosis, type AutoPlan, type BudgetStatus, type DiagnosedAd, type PastAction, type WorkspaceAdTarget,
+} from "@/lib/meta/adRules";
+import { isFromAd, type PipelineDeal } from "@/lib/waSales/pipeline";
+import { graphAll } from "./instagram";
 import { loadClientResolver, type DateRange } from "./metaCampaigns";
 import { autoPilotAccountIds } from "./metaBusiness";
 import { round } from "./mockUtils";
@@ -15,83 +20,6 @@ import { round } from "./mockUtils";
 const TOKEN = process.env.META_ACCESS_TOKEN;
 const VERSION = process.env.META_API_VERSION || "v21.0";
 const BASE = `https://graph.facebook.com/${VERSION}`;
-
-export interface WorkspaceAdTarget {
-  client_id: string;
-  client_name: string;
-  target_cpa_idr: number;
-  min_roas: number;
-  kill_spend_multiplier: number;
-  max_frequency: number;
-  scale_step_pct: number;
-  min_hook_rate: number;
-  min_ctr: number;
-  monthly_budget_idr: number;
-  auto_execute: boolean;
-}
-
-export const DEFAULT_AD_TARGET: Omit<WorkspaceAdTarget, "client_id" | "client_name"> = {
-  target_cpa_idr: 20000,
-  min_roas: 3.0,
-  kill_spend_multiplier: 2.0,
-  max_frequency: 3.5,
-  scale_step_pct: 20,
-  min_hook_rate: 25,
-  min_ctr: 1.2,
-  monthly_budget_idr: 0,
-  auto_execute: false,
-};
-
-export type AdDiagnosis = "winner" | "bleeder" | "fatigued" | "hook_problem" | "offer_problem" | "learning" | "paused";
-
-export interface RecommendedAction {
-  type: "PAUSE_AD" | "SCALE_BUDGET";
-  label: string;
-  objectId: string;
-  objectType: "ad" | "adset" | "campaign";
-  currentBudget?: number;
-  proposedBudget?: number;
-  reason: string;
-}
-
-export interface DiagnosedAd {
-  id: string;
-  name: string;
-  status: string;
-  effectiveStatus: string;
-  thumbnailUrl: string | null;
-  accountId: string;
-  campaignId: string;
-  campaignName: string;
-  campaignObjective: string;
-  campaignDailyBudget: number;
-  adsetId: string;
-  adsetName: string;
-  adsetDailyBudget: number;
-  client: string;
-  // Metrics
-  spend: number;
-  impressions: number;
-  reach: number;
-  frequency: number;
-  clicks: number;
-  ctr: number;
-  cpc: number;
-  results: number;
-  resultLabel: string;
-  cpa: number;
-  revenue: number;
-  roas: number;
-  videoViews3s: number;
-  thruPlays: number;
-  hookRate: number | null; // %
-  holdRate: number | null; // %
-  // Diagnosis
-  diagnosis: AdDiagnosis;
-  diagnosisLabel: string;
-  diagnosisNote: string;
-  recommendation: RecommendedAction | null;
-}
 
 interface MetaAction {
   action_type: string;
@@ -103,10 +31,11 @@ interface RawAd {
   name: string;
   status: string;
   effective_status: string;
+  created_time?: string;
   campaign_id?: string;
   adset_id?: string;
   campaign?: { id: string; name: string; objective?: string; daily_budget?: string };
-  adset?: { id: string; name: string; daily_budget?: string; status?: string };
+  adset?: { id: string; name: string; daily_budget?: string; optimization_goal?: string; promoted_object?: { custom_event_type?: string } };
   creative?: { thumbnail_url?: string };
 }
 
@@ -140,17 +69,6 @@ function dateParams(range?: DateRange): Record<string, string> {
   return { date_preset: range?.preset || "last_7d" };
 }
 
-async function graphGet<T>(path: string, params: Record<string, string>, fresh = false): Promise<T> {
-  if (!TOKEN) throw new Error("Meta Ads not connected — set META_ACCESS_TOKEN.");
-  const usp = new URLSearchParams({ ...params, access_token: TOKEN });
-  const res = await fetch(`${BASE}/${path}?${usp.toString()}`, fresh ? { cache: "no-store" } : { next: { revalidate: 120 } });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Meta API ${res.status}: ${body.slice(0, 220)}`);
-  }
-  return (await res.json()) as T;
-}
-
 async function graphPost(path: string, params: Record<string, string>): Promise<void> {
   if (!TOKEN) throw new Error("Meta Ads not connected — set META_ACCESS_TOKEN.");
   const res = await fetch(`${BASE}/${path}`, {
@@ -169,160 +87,12 @@ async function graphPost(path: string, params: Record<string, string>): Promise<
   }
 }
 
-function extractResults(objective: string, actions: MetaAction[] | undefined): { value: number; label: string } {
-  const messaging = actionVal(actions, [
-    "onsite_conversion.messaging_conversation_started_7d",
-    "onsite_conversion.total_messaging_connection",
-  ]);
-  const leads = actionVal(actions, ["lead", "onsite_conversion.lead_grouped"]);
-  const purchases = actionVal(actions, ["omni_purchase", "purchase", "offsite_conversion.fb_pixel_purchase"]);
-
-  if (objective === "OUTCOME_SALES" || objective === "CONVERSIONS") {
-    if (purchases > 0) return { value: purchases, label: "Purchases" };
-    if (messaging > 0) return { value: messaging, label: "WA Chats" };
-    return { value: leads, label: "Leads" };
-  }
-  if (messaging > 0) return { value: messaging, label: "WA Chats" };
-  if (leads > 0) return { value: leads, label: "Leads" };
-  if (purchases > 0) return { value: purchases, label: "Purchases" };
-  return { value: actionVal(actions, ["link_click"]), label: "Link Clicks" };
-}
-
-export function diagnoseAd(
-  ad: Omit<DiagnosedAd, "diagnosis" | "diagnosisLabel" | "diagnosisNote" | "recommendation">,
-  target: WorkspaceAdTarget
-): Pick<DiagnosedAd, "diagnosis" | "diagnosisLabel" | "diagnosisNote" | "recommendation"> {
-  if (ad.status !== "ACTIVE" || ad.effectiveStatus !== "ACTIVE") {
-    return {
-      diagnosis: "paused",
-      diagnosisLabel: "Paused / Off",
-      diagnosisNote: "Not currently spending.",
-      recommendation: null,
-    };
-  }
-
-  const targetCpa = Math.max(1000, Number(target.target_cpa_idr) || 20000);
-  const killSpend = targetCpa * Math.max(1, Number(target.kill_spend_multiplier) || 2);
-  const maxFreq = Math.max(1.5, Number(target.max_frequency) || 3.5);
-  const minHook = Math.max(5, Number(target.min_hook_rate) || 25);
-  const minCtr = Math.max(0.2, Number(target.min_ctr) || 1.2);
-  const scalePct = Math.min(30, Math.max(5, Number(target.scale_step_pct) || 20));
-  const isSales = ad.campaignObjective === "OUTCOME_SALES" || ad.campaignObjective === "CONVERSIONS";
-
-  // 1. BLEEDER: Spent >= killSpend with 0 results, OR CPA > 1.35x target after meaningful spend
-  if (ad.results === 0 && ad.spend >= killSpend) {
-    return {
-      diagnosis: "bleeder",
-      diagnosisLabel: "Bleeder (Kill)",
-      diagnosisNote: `Spent ${formatIDR(ad.spend)} (≥ ${target.kill_spend_multiplier}× target CPA) with 0 results.`,
-      recommendation: {
-        type: "PAUSE_AD",
-        label: "Pause Ad",
-        objectId: ad.id,
-        objectType: "ad",
-        reason: `Spent ${formatIDR(ad.spend)} with 0 results (limit ${formatIDR(killSpend)}).`,
-      },
-    };
-  }
-
-  if (ad.results > 0 && ad.spend >= targetCpa * 1.5 && ad.cpa > targetCpa * 1.35 && !(isSales && ad.roas >= target.min_roas)) {
-    return {
-      diagnosis: "bleeder",
-      diagnosisLabel: "High CPA (Kill)",
-      diagnosisNote: `CPA ${formatIDR(ad.cpa)} is ${Math.round((ad.cpa / targetCpa) * 100)}% of your ${formatIDR(targetCpa)} target.`,
-      recommendation: {
-        type: "PAUSE_AD",
-        label: "Pause Ad",
-        objectId: ad.id,
-        objectType: "ad",
-        reason: `CPA ${formatIDR(ad.cpa)} exceeds 135% of target CPA (${formatIDR(targetCpa)}).`,
-      },
-    };
-  }
-
-  // 2. FATIGUED: High frequency + above-target CPA
-  if (ad.frequency >= maxFreq && (ad.results === 0 || ad.cpa > targetCpa)) {
-    return {
-      diagnosis: "fatigued",
-      diagnosisLabel: "Ad Fatigue",
-      diagnosisNote: `Frequency ${ad.frequency.toFixed(1)}× (≥ ${maxFreq}×) — audience has seen this creative too many times.`,
-      recommendation: {
-        type: "PAUSE_AD",
-        label: "Pause Fatigued Ad",
-        objectId: ad.id,
-        objectType: "ad",
-        reason: `Ad fatigue: frequency ${ad.frequency.toFixed(1)}× with CPA above target.`,
-      },
-    };
-  }
-
-  // 3. WINNER: Good CPA (or ROAS) + healthy frequency + enough volume
-  const beatsCpa = ad.results >= 2 && ad.cpa > 0 && ad.cpa <= targetCpa;
-  const beatsRoas = isSales && ad.revenue > 0 && ad.roas >= target.min_roas;
-  if ((beatsCpa || beatsRoas) && ad.frequency < maxFreq) {
-    // Budget lives on either Ad Set (ABO) or Campaign (CBO)
-    const budgetTarget =
-      ad.adsetDailyBudget > 0
-        ? { id: ad.adsetId, type: "adset" as const, budget: ad.adsetDailyBudget }
-        : ad.campaignDailyBudget > 0
-          ? { id: ad.campaignId, type: "campaign" as const, budget: ad.campaignDailyBudget }
-          : null;
-
-    const proposed = budgetTarget ? Math.round(budgetTarget.budget * (1 + scalePct / 100)) : undefined;
-
-    return {
-      diagnosis: "winner",
-      diagnosisLabel: "Winner (Scale)",
-      diagnosisNote: beatsRoas
-        ? `Strong ${ad.roas.toFixed(2)}× ROAS (target ${target.min_roas}×) with ${ad.results} ${ad.resultLabel}.`
-        : `${ad.results} ${ad.resultLabel} at ${formatIDR(ad.cpa)} CPA (under ${formatIDR(targetCpa)} target).`,
-      recommendation: budgetTarget
-        ? {
-            type: "SCALE_BUDGET",
-            label: `Scale +${scalePct}%`,
-            objectId: budgetTarget.id,
-            objectType: budgetTarget.type,
-            currentBudget: budgetTarget.budget,
-            proposedBudget: proposed,
-            reason: `Winner performing below target CPA — safe +${scalePct}% scale preserves Learning Phase.`,
-          }
-        : null,
-    };
-  }
-
-  // 4. HOOK PROBLEM: Video ad with low 3-sec hook rate
-  if (ad.impressions >= 1000 && ad.hookRate !== null && ad.hookRate < minHook) {
-    return {
-      diagnosis: "hook_problem",
-      diagnosisLabel: "Weak Hook (<3s)",
-      diagnosisNote: `Hook Rate ${ad.hookRate.toFixed(1)}% is below ${minHook}% — replace the first 3 seconds with a stronger visual/pain hook.`,
-      recommendation: null,
-    };
-  }
-
-  // 5. OFFER / LANDING PAGE PROBLEM: Good CTR, but not converting
-  if (ad.clicks >= 25 && ad.ctr >= minCtr && (ad.results === 0 || ad.cpa > targetCpa * 1.15)) {
-    return {
-      diagnosis: "offer_problem",
-      diagnosisLabel: "Offer / LP Leak",
-      diagnosisNote: `Strong CTR (${ad.ctr.toFixed(2)}%), people click — fix the offer, landing page, or WhatsApp reply script.`,
-      recommendation: null,
-    };
-  }
-
-  return {
-    diagnosis: "learning",
-    diagnosisLabel: "Learning",
-    diagnosisNote: ad.spend < targetCpa ? "Still gathering initial data — let Meta finish learning." : "Stable — keep monitoring.",
-    recommendation: null,
-  };
-}
-
 export async function fetchAdDiagnosticsForWorkspace(opts: {
   accountIds: string[];
   clientName?: string | null;
   range?: DateRange;
   target: WorkspaceAdTarget;
+  strict?: boolean; // fail when an account cannot be read, instead of leaving its ads out
 }): Promise<DiagnosedAd[]> {
   if (!TOKEN) throw new Error("Meta Ads not connected — set META_ACCESS_TOKEN.");
 
@@ -330,31 +100,25 @@ export async function fetchAdDiagnosticsForWorkspace(opts: {
     opts.accountIds.map(async (accountId) => {
       try {
         const [adsRes, insRes, clientOf] = await Promise.all([
-          graphGet<{ data?: RawAd[] }>(
-            `act_${accountId}/ads`,
-            {
-              fields: "id,name,status,effective_status,campaign_id,adset_id,campaign{id,name,objective,daily_budget},adset{id,name,daily_budget,status},creative{thumbnail_url}",
-              filtering: JSON.stringify([{ field: "effective_status", operator: "IN", value: ["ACTIVE", "PAUSED", "CAMPAIGN_PAUSED", "ADSET_PAUSED"] }]),
-              limit: "150",
-            },
-            true
-          ),
-          graphGet<{ data?: RawAdInsight[] }>(`act_${accountId}/insights`, {
+          graphAll<RawAd>(`/act_${accountId}/ads`, {
+            fields: "id,name,status,effective_status,created_time,campaign_id,adset_id,campaign{id,name,objective,daily_budget},adset{id,name,daily_budget,optimization_goal,promoted_object},creative{thumbnail_url}",
+            filtering: JSON.stringify([{ field: "effective_status", operator: "IN", value: ["ACTIVE", "PAUSED", "CAMPAIGN_PAUSED", "ADSET_PAUSED"] }]),
+          }),
+          graphAll<RawAdInsight>(`/act_${accountId}/insights`, {
             fields: "ad_id,spend,impressions,reach,frequency,clicks,ctr,cpc,actions,action_values,video_thruplay_watched_actions",
             level: "ad",
-            limit: "250",
             ...dateParams(opts.range),
           }),
           loadClientResolver(accountId),
         ]);
 
         const insightMap = new Map<string, RawAdInsight>();
-        for (const r of insRes.data ?? []) {
+        for (const r of insRes) {
           if (r.ad_id) insightMap.set(r.ad_id, r);
         }
 
         const out: DiagnosedAd[] = [];
-        for (const a of adsRes.data ?? []) {
+        for (const a of adsRes) {
           const campId = a.campaign?.id || a.campaign_id || "";
           const campName = a.campaign?.name || "";
           const client = clientOf(campId, campName);
@@ -374,14 +138,21 @@ export async function fetchAdDiagnosticsForWorkspace(opts: {
           const cpc = round(Number(m?.cpc) || (clicks > 0 ? spend / clicks : 0), 0);
 
           const objective = a.campaign?.objective || "";
-          const resObj = extractResults(objective, m?.actions);
+          const resObj = adResult(a.adset?.optimization_goal, a.adset?.promoted_object?.custom_event_type, {
+            messaging: actionVal(m?.actions, ["onsite_conversion.messaging_conversation_started_7d", "onsite_conversion.total_messaging_connection"]),
+            leads: actionVal(m?.actions, ["lead", "onsite_conversion.lead_grouped"]),
+            purchases: actionVal(m?.actions, ["omni_purchase", "purchase", "offsite_conversion.fb_pixel_purchase"]),
+            clicks: actionVal(m?.actions, ["link_click"]),
+          });
           const cpa = resObj.value > 0 ? round(spend / resObj.value, 0) : 0;
           const revenue = round(actionVal(m?.action_values, ["omni_purchase", "purchase"]), 0);
           const roas = spend > 0 && revenue > 0 ? round(revenue / spend, 2) : 0;
 
           const videoViews3s = actionVal(m?.actions, ["video_view"]);
           const thruPlays = actionVal(m?.video_thruplay_watched_actions, ["video_view"]);
-          const hookRate = impressions > 0 && videoViews3s > 0 ? round((videoViews3s / impressions) * 100, 1) : null;
+          // Meta can count a few "video views" on a picture ad: under 2% is not a real video.
+          const rawHook = impressions > 0 ? round((videoViews3s / impressions) * 100, 1) : 0;
+          const hookRate = rawHook >= 2 ? rawHook : null;
           const holdRate = videoViews3s > 0 && thruPlays > 0 ? round((thruPlays / videoViews3s) * 100, 1) : null;
 
           const base = {
@@ -390,6 +161,7 @@ export async function fetchAdDiagnosticsForWorkspace(opts: {
             status: a.status,
             effectiveStatus: a.effective_status,
             thumbnailUrl: a.creative?.thumbnail_url ?? null,
+            createdAt: a.created_time ?? null,
             accountId,
             campaignId: campId,
             campaignName: campName,
@@ -408,6 +180,7 @@ export async function fetchAdDiagnosticsForWorkspace(opts: {
             cpc,
             results: resObj.value,
             resultLabel: resObj.label,
+            judged: resObj.judged,
             cpa,
             revenue,
             roas,
@@ -421,7 +194,8 @@ export async function fetchAdDiagnosticsForWorkspace(opts: {
           out.push({ ...base, ...diag });
         }
         return out;
-      } catch {
+      } catch (e) {
+        if (opts.strict) throw e;
         return [] as DiagnosedAd[];
       }
     })
@@ -434,8 +208,9 @@ export async function fetchAdDiagnosticsForWorkspace(opts: {
     winner: 2,
     hook_problem: 3,
     offer_problem: 4,
-    learning: 5,
-    paused: 6,
+    clicks_only: 5,
+    learning: 6,
+    paused: 7,
   };
   return perAccount
     .flat()
@@ -451,67 +226,128 @@ export async function setMetaDailyBudget(objectId: string, dailyBudget: number):
   await graphPost(objectId, { daily_budget: String(safe) });
 }
 
+// What this client spends this month and may still spend. Every account must answer: a guess here could overspend.
+export async function fetchBudgetStatus(accountIds: string[], clientName: string): Promise<BudgetStatus & { spentLast30: number }> {
+  const mine = (client: string) => client.toLowerCase() === clientName.toLowerCase();
+  type Spend = { campaign_id?: string; campaign_name?: string; spend?: string };
+  const active = { effective_status: JSON.stringify(["ACTIVE"]) };
+  const per = await Promise.all(
+    accountIds.map(async (id) => {
+      const spend = (date_preset: string) => graphAll<Spend>(`/act_${id}/insights`, { level: "campaign", fields: "campaign_id,campaign_name,spend", date_preset });
+      const [month, last30, campaigns, adsets, clientOf] = await Promise.all([
+        spend("this_month"),
+        spend("last_30d"),
+        graphAll<{ id: string; name: string; daily_budget?: string }>(`/act_${id}/campaigns`, { fields: "id,name,daily_budget", ...active }),
+        graphAll<{ id: string; daily_budget?: string; campaign?: { id: string; name: string } }>(`/act_${id}/adsets`, { fields: "id,daily_budget,campaign{id,name}", ...active }),
+        loadClientResolver(id),
+      ]);
+      const sum = (rows: Spend[]) => rows.filter((x) => mine(clientOf(x.campaign_id ?? "", x.campaign_name ?? ""))).reduce((t, x) => t + (Number(x.spend) || 0), 0);
+      const daily =
+        campaigns.filter((c) => mine(clientOf(c.id, c.name))).reduce((t, c) => t + (Number(c.daily_budget) || 0), 0) +
+        adsets.filter((x) => x.campaign && mine(clientOf(x.campaign.id, x.campaign.name))).reduce((t, x) => t + (Number(x.daily_budget) || 0), 0);
+      return { month: sum(month), last30: sum(last30), daily };
+    })
+  );
+  const today = new Date(Date.now() + 7 * 3_600_000); // WIB
+  const daysInMonth = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 0)).getUTCDate();
+  return {
+    spentThisMonth: Math.round(per.reduce((t, p) => t + p.month, 0)),
+    spentLast30: Math.round(per.reduce((t, p) => t + p.last30, 0)),
+    dailyTotal: Math.round(per.reduce((t, p) => t + p.daily, 0)),
+    daysLeft: daysInMonth - today.getUTCDate() + 1,
+  };
+}
+
+/** What was done to this client's ads lately. */
+export async function recentActions(clientId: string): Promise<PastAction[]> {
+  if (!db) throw new Error("Database not configured");
+  const { data, error } = await db
+    .from("meta_rule_actions_log")
+    .select("object_id,action_type,mode,created_at")
+    .eq("client_id", clientId)
+    .gte("created_at", new Date(Date.now() - 8 * 86_400_000).toISOString())
+    .order("created_at", { ascending: false })
+    .limit(1000);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as PastAction[];
+}
+
+// Paid WhatsApp deals that came from ads, against the ad spend of the same 30 days.
+async function paidRoas(clientId: string, spentLast30: number): Promise<number> {
+  if (!db || spentLast30 <= 0) return 0;
+  const { data, error } = await db
+    .from("wa_sales_deals")
+    .select("status,amount_idr,ad_ref,closed_at,lead_channel")
+    .eq("client_id", clientId)
+    .eq("status", "closed")
+    .gte("closed_at", new Date(Date.now() - 30 * 86_400_000).toISOString())
+    .limit(1000);
+  if (error) return 0; // not proven
+  const paid = ((data ?? []) as PipelineDeal[]).filter(isFromAd).reduce((t, d) => t + (Number(d.amount_idr) || 0), 0);
+  return paid / spentLast30;
+}
+
+/** What Auto-Pilot would do for this client right now. Changes nothing. */
+export async function buildAutoPlan(target: WorkspaceAdTarget): Promise<AutoPlan> {
+  if (!target.client_name) throw new Error("This workspace has no name."); // it would act on every client's ads
+  const accountIds = await autoPilotAccountIds();
+  const ads = (preset: string) => fetchAdDiagnosticsForWorkspace({ accountIds, clientName: target.client_name, range: { preset }, target, strict: true });
+  const [week, recent, budget, log] = await Promise.all([
+    ads("last_7d"),
+    ads("last_3d"),
+    fetchBudgetStatus(accountIds, target.client_name),
+    recentActions(target.client_id),
+  ]);
+  return planAutoPilot({ week, recent, target, budget, log, paidRoas: await paidRoas(target.client_id, budget.spentLast30) });
+}
+
 // Runs inside the daily cron ONLY for workspaces that explicitly switched Auto-Pilot ON.
 export async function runMetaAutoRulesCron(): Promise<{ client: string; executed: number; actions: string[] }[]> {
   if (!db || !TOKEN) return [];
   const { data: targets, error } = await db.from("meta_ad_targets").select("*").eq("auto_execute", true);
   if (error || !targets || targets.length === 0) return [];
 
-  const accountIds = await autoPilotAccountIds();
   const summary: { client: string; executed: number; actions: string[] }[] = [];
-
   for (const t of targets as WorkspaceAdTarget[]) {
     const actions: string[] = [];
-    if (!t.client_name) continue; // without a name it would act on every client's ads
+    let executed = 0;
+    const write = async (row: Record<string, unknown>) => {
+      const { error: logError } = await db!.from("meta_rule_actions_log").insert({ client_id: t.client_id, client_name: t.client_name, mode: "auto", acted_by: "autopilot", ...row });
+      // Without the log the 3-day and 7-day limits cannot work, so stop here.
+      if (logError) throw new Error(`Could not write the log: ${logError.message}`);
+    };
     try {
-      const ads = await fetchAdDiagnosticsForWorkspace({
-        accountIds,
-        clientName: t.client_name,
-        range: { preset: "last_3d" },
-        target: t,
-      });
-
-      const scaledBudgetIds = new Set<string>();
-      for (const ad of ads) {
-        if (!ad.recommendation) continue;
-        if (ad.recommendation.type === "PAUSE_AD") {
-          await setMetaAdStatus(ad.id, "PAUSED");
-          actions.push(`PAUSED "${ad.name}" (${ad.recommendation.reason})`);
-          await db.from("meta_rule_actions_log").insert({
-            client_id: t.client_id,
-            client_name: t.client_name,
-            ad_account_id: ad.accountId,
-            object_id: ad.id,
-            object_name: ad.name,
-            action_type: "PAUSE_AD",
-            reason: ad.recommendation.reason,
-            mode: "auto",
-            acted_by: "autopilot",
-            details: { spend: ad.spend, results: ad.results, cpa: ad.cpa, frequency: ad.frequency },
-          });
-        } else if (ad.recommendation.type === "SCALE_BUDGET" && ad.recommendation.proposedBudget && !scaledBudgetIds.has(ad.recommendation.objectId)) {
-          scaledBudgetIds.add(ad.recommendation.objectId);
-          await setMetaDailyBudget(ad.recommendation.objectId, ad.recommendation.proposedBudget);
-          actions.push(`SCALED "${ad.adsetName || ad.campaignName}" -> ${formatIDR(ad.recommendation.proposedBudget)}`);
-          await db.from("meta_rule_actions_log").insert({
-            client_id: t.client_id,
-            client_name: t.client_name,
-            ad_account_id: ad.accountId,
-            object_id: ad.recommendation.objectId,
-            object_name: ad.adsetName || ad.campaignName,
-            action_type: "SCALE_BUDGET",
-            reason: ad.recommendation.reason,
-            mode: "auto",
-            acted_by: "autopilot",
-            details: { from: ad.recommendation.currentBudget, to: ad.recommendation.proposedBudget, cpa: ad.cpa, roas: ad.roas },
-          });
+      if (t.max_daily_budget_idr === undefined) throw new Error("Run 0052_safe_auto_pilot.sql first.");
+      const plan = await buildAutoPlan(t);
+      if (plan.warning) {
+        actions.push(`WARNING ${plan.warning}`);
+        await write({ object_id: t.client_id, object_name: t.client_name, action_type: "WARNING", reason: plan.warning });
+      }
+      for (const { ad, type, reason, blocked } of plan.actions) {
+        if (blocked) continue;
+        const rec = ad.recommendation!;
+        try {
+          if (type === "PAUSE_AD") await setMetaAdStatus(ad.id, "PAUSED");
+          else await setMetaDailyBudget(rec.objectId, rec.proposedBudget!);
+        } catch (e) {
+          actions.push(`Error on "${ad.name}": ${(e as Error).message}`); // one refused ad does not stop the rest
+          continue;
         }
+        executed++;
+        actions.push(`${type} "${ad.name}" (${reason})`);
+        await write({
+          ad_account_id: ad.accountId,
+          object_id: rec.objectId,
+          object_name: type === "PAUSE_AD" ? ad.name : ad.adsetName || ad.campaignName,
+          action_type: type,
+          reason,
+          details: { from: rec.currentBudget, to: rec.proposedBudget, spend: ad.spend, results: ad.results, cpa: ad.cpa, roas: ad.roas },
+        });
       }
     } catch (e) {
       actions.push(`Error: ${(e as Error).message}`);
     }
-    summary.push({ client: t.client_name || t.client_id, executed: actions.length, actions });
+    summary.push({ client: t.client_name || t.client_id, executed, actions });
   }
-
   return summary;
 }
