@@ -11,6 +11,7 @@ import {
   setMetaAdStatus,
   setMetaDailyBudget,
 } from "@/lib/services/metaAdDoctor";
+import { loadBriefs } from "@/lib/services/productBriefs";
 
 export const maxDuration = 60;
 
@@ -70,7 +71,9 @@ export async function GET(req: NextRequest) {
 
     const allowedAccounts = hasFullAccess(me.role) ? await usableAccountIds() : me.adAccountIds;
     const budgetRun = clientName ? fetchBudgetStatus(allowedAccounts, clientName).catch(() => null) : Promise.resolve(null);
+    const { briefs } = await loadBriefs(clientId);
     const ads = await fetchAdDiagnosticsForWorkspace({
+      briefs,
       accountIds: allowedAccounts,
       clientName: clientName || null,
       range: { preset },

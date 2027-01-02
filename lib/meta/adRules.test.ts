@@ -8,7 +8,7 @@ const target: WorkspaceAdTarget = { client_id: "c", client_name: "Proone", ...DE
 const facts = (o: Partial<AdFacts> = {}): AdFacts => {
   const a = {
     id: "ad1", name: "Ad", status: "ACTIVE", effectiveStatus: "ACTIVE", thumbnailUrl: null, createdAt: ago(10), accountId: "1", campaignId: "k1", campaignName: "K",
-    campaignObjective: "OUTCOME_ENGAGEMENT", campaignDailyBudget: 0, adsetId: "s1", adsetName: "S", adsetDailyBudget: 100_000, client: "Proone",
+    campaignObjective: "OUTCOME_ENGAGEMENT", campaignDailyBudget: 0, adsetId: "s1", adsetName: "S", adsetDailyBudget: 100_000, client: "Proone", product: null,
     spend: 0, impressions: 500, reach: 400, frequency: 1.2, clicks: 5, ctr: 1, cpc: 0, results: 0, resultLabel: "WA Chats", judged: true, cpa: 0, revenue: 0, roas: 0,
     videoViews3s: 0, thruPlays: 0, hookRate: null, holdRate: null, ...o,
   };
@@ -93,6 +93,15 @@ test("Auto-Pilot raises a budget only with paid sales and a monthly limit", () =
   assert.match(plan([win()], { paidRoas: 0 }).actions[0].blocked!, /No paid sales/);
   assert.match(plan([win()], { target: { ...target, monthly_budget_idr: 0 } }).actions[0].blocked!, /monthly budget limit/);
   assert.match(plan([win()], { recent: [] }).actions[0].blocked!, /last 3 days/);
+});
+
+test("each ad is judged on its own product's target", () => {
+  const big = { ...target, target_cpa_idr: 60_000 }; // an expensive service
+  const service = ad({ id: "svc", spend: 500_000, results: 10 }, big); // 50.000 a chat
+  assert.equal(service.diagnosis, "winner");
+  assert.equal(ad({ spend: 500_000, results: 10 }).diagnosis, "bleeder"); // the same ad for the cheap product
+  assert.equal(plan([service]).actions[0].blocked, null); // 50.000 is fine for the last 3 days too
+  assert.match(plan([service], { paidRoas: null }).actions[0].blocked!, /not split by product/);
 });
 
 test("raises add up against the monthly limit, and one ad set is raised once", () => {

@@ -11,10 +11,12 @@ import {
   adResult, diagnoseAd, planAutoPilot,
   type AdDiagnosis, type AutoPlan, type BudgetStatus, type DiagnosedAd, type PastAction, type WorkspaceAdTarget,
 } from "@/lib/meta/adRules";
+import { briefForCampaign, targetForAd, type ProductBrief } from "@/lib/meta/productBrief";
 import { isFromAd, type PipelineDeal } from "@/lib/waSales/pipeline";
 import { graphAll } from "./instagram";
 import { loadClientResolver, type DateRange } from "./metaCampaigns";
 import { autoPilotAccountIds } from "./metaBusiness";
+import { loadBriefs } from "./productBriefs";
 import { round } from "./mockUtils";
 
 const TOKEN = process.env.META_ACCESS_TOKEN;
@@ -92,6 +94,7 @@ export async function fetchAdDiagnosticsForWorkspace(opts: {
   clientName?: string | null;
   range?: DateRange;
   target: WorkspaceAdTarget;
+  briefs?: ProductBrief[]; // a campaign that sells one of these is judged on that product's target
   strict?: boolean; // fail when an account cannot be read, instead of leaving its ads out
 }): Promise<DiagnosedAd[]> {
   if (!TOKEN) throw new Error("Meta Ads not connected — set META_ACCESS_TOKEN.");
@@ -155,6 +158,7 @@ export async function fetchAdDiagnosticsForWorkspace(opts: {
           const hookRate = rawHook >= 2 ? rawHook : null;
           const holdRate = videoViews3s > 0 && thruPlays > 0 ? round((thruPlays / videoViews3s) * 100, 1) : null;
 
+          const brief = briefForCampaign(opts.briefs ?? [], campId, campName);
           const base = {
             id: a.id,
             name: a.name,
@@ -171,6 +175,7 @@ export async function fetchAdDiagnosticsForWorkspace(opts: {
             adsetName: a.adset?.name || "",
             adsetDailyBudget: round(Number(a.adset?.daily_budget) || 0, 0),
             client,
+            product: brief?.name ?? null,
             spend,
             impressions,
             reach,
@@ -190,7 +195,7 @@ export async function fetchAdDiagnosticsForWorkspace(opts: {
             holdRate,
           };
 
-          const diag = diagnoseAd(base, opts.target);
+          const diag = diagnoseAd(base, { ...opts.target, ...(brief && targetForAd(brief, resObj.label)) });
           out.push({ ...base, ...diag });
         }
         return out;
@@ -258,6 +263,26 @@ export async function fetchBudgetStatus(accountIds: string[], clientName: string
   };
 }
 
+export interface ClientCampaign {
+  id: string;
+  name: string;
+  status: string;
+}
+
+/** This client's campaigns, running ones first. */
+export async function fetchClientCampaigns(accountIds: string[], clientName: string): Promise<ClientCampaign[]> {
+  const per = await Promise.all(
+    accountIds.map(async (id) => {
+      const [rows, clientOf] = await Promise.all([
+        graphAll<{ id: string; name: string; effective_status: string }>(`/act_${id}/campaigns`, { fields: "id,name,effective_status", effective_status: JSON.stringify(["ACTIVE", "PAUSED", "IN_PROCESS", "WITH_ISSUES"]) }),
+        loadClientResolver(id),
+      ]);
+      return rows.filter((c) => clientOf(c.id, c.name).toLowerCase() === clientName.toLowerCase()).map((c) => ({ id: c.id, name: c.name, status: c.effective_status }));
+    })
+  );
+  return per.flat().sort((a, b) => Number(b.status === "ACTIVE") - Number(a.status === "ACTIVE") || a.name.localeCompare(b.name));
+}
+
 /** What was done to this client's ads lately. */
 export async function recentActions(clientId: string): Promise<PastAction[]> {
   if (!db) throw new Error("Database not configured");
@@ -290,15 +315,15 @@ async function paidRoas(clientId: string, spentLast30: number): Promise<number> 
 /** What Auto-Pilot would do for this client right now. Changes nothing. */
 export async function buildAutoPlan(target: WorkspaceAdTarget): Promise<AutoPlan> {
   if (!target.client_name) throw new Error("This workspace has no name."); // it would act on every client's ads
-  const accountIds = await autoPilotAccountIds();
-  const ads = (preset: string) => fetchAdDiagnosticsForWorkspace({ accountIds, clientName: target.client_name, range: { preset }, target, strict: true });
+  const [accountIds, { briefs }] = await Promise.all([autoPilotAccountIds(), loadBriefs(target.client_id)]);
+  const ads = (preset: string) => fetchAdDiagnosticsForWorkspace({ accountIds, clientName: target.client_name, range: { preset }, target, briefs, strict: true });
   const [week, recent, budget, log] = await Promise.all([
     ads("last_7d"),
     ads("last_3d"),
     fetchBudgetStatus(accountIds, target.client_name),
     recentActions(target.client_id),
   ]);
-  return planAutoPilot({ week, recent, target, budget, log, paidRoas: await paidRoas(target.client_id, budget.spentLast30) });
+  return planAutoPilot({ week, recent, target, budget, log, paidRoas: briefs.length > 1 ? null : await paidRoas(target.client_id, budget.spentLast30) });
 }
 
 // Runs inside the daily cron ONLY for workspaces that explicitly switched Auto-Pilot ON.

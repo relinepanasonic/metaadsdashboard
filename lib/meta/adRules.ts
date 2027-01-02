@@ -67,6 +67,7 @@ export interface DiagnosedAd {
   adsetName: string;
   adsetDailyBudget: number;
   client: string;
+  product: string | null; // the product brief this campaign sells
   // Metrics
   spend: number;
   impressions: number;
@@ -85,14 +86,16 @@ export interface DiagnosedAd {
   thruPlays: number;
   hookRate: number | null; // %
   holdRate: number | null; // %
-  // Diagnosis
+  // Diagnosis, and the target it was judged on
+  targetCpa: number;
+  minRoas: number;
   diagnosis: AdDiagnosis;
   diagnosisLabel: string;
   diagnosisNote: string;
   recommendation: RecommendedAction | null;
 }
 
-export type AdFacts = Omit<DiagnosedAd, "diagnosis" | "diagnosisLabel" | "diagnosisNote" | "recommendation">;
+export type AdFacts = Omit<DiagnosedAd, "diagnosis" | "diagnosisLabel" | "diagnosisNote" | "recommendation" | "targetCpa" | "minRoas">;
 
 /** What counts as a result for this ad. Goes by what the ad set is told to find, so a click is never mistaken for a customer. */
 export function adResult(
@@ -120,16 +123,16 @@ export function diagnoseAd(
   ad: AdFacts,
   target: WorkspaceAdTarget,
   now = new Date()
-): Pick<DiagnosedAd, "diagnosis" | "diagnosisLabel" | "diagnosisNote" | "recommendation"> {
+): Omit<DiagnosedAd, keyof AdFacts> {
+  const targetCpa = Math.max(1000, Number(target.target_cpa_idr) || 20000);
   const say = (diagnosis: AdDiagnosis, diagnosisLabel: string, diagnosisNote: string, recommendation: RecommendedAction | null = null) => ({
-    diagnosis, diagnosisLabel, diagnosisNote, recommendation,
+    diagnosis, diagnosisLabel, diagnosisNote, recommendation, targetCpa, minRoas: Number(target.min_roas) || 0,
   });
   if (ad.status !== "ACTIVE" || ad.effectiveStatus !== "ACTIVE") return say("paused", "Paused / Off", "Not currently spending.");
   if (!ad.judged && ad.spend > 0) {
     return say("clicks_only", "Clicks only", "Meta reports no chats, leads or purchases here, so nobody can tell if it makes money. Use a campaign that aims for chats or purchases.");
   }
 
-  const targetCpa = Math.max(1000, Number(target.target_cpa_idr) || 20000);
   const killMult = Math.max(1, Number(target.kill_spend_multiplier) || 3);
   const killSpend = targetCpa * killMult;
   const maxFreq = Math.max(1.5, Number(target.max_frequency) || 3.5);
@@ -250,17 +253,16 @@ export function planAutoPilot(o: {
   recent: DiagnosedAd[];
   target: WorkspaceAdTarget;
   budget: BudgetStatus;
-  paidRoas: number; // paid WhatsApp deals from ads / ad spend, last 30 days
+  paidRoas: number | null; // paid WhatsApp deals from ads / ad spend, last 30 days; null = several products, so nobody knows which one sold
   log: PastAction[];
   now?: Date;
 }): AutoPlan {
   const now = o.now ?? new Date();
-  const targetCpa = Math.max(1000, Number(o.target.target_cpa_idr) || 20000);
   const recent = new Map(o.recent.map((a) => [a.id, a]));
   const live = o.week.filter((a) => a.judged && a.effectiveStatus === "ACTIVE");
 
   // Several ads spending and not one result anywhere usually means tracking broke, not that every ad is bad.
-  const spending = live.filter((a) => a.spend >= targetCpa);
+  const spending = live.filter((a) => a.spend >= a.targetCpa);
   const warning =
     spending.length >= 3 && live.every((a) => a.results === 0)
       ? `None of ${spending.length} spending ads has a result. Check the pixel or WhatsApp number; Auto-Pilot is not pausing anything.`
@@ -275,7 +277,7 @@ export function planAutoPilot(o: {
     const now3 = recent.get(ad.id);
     if (rec.type === "PAUSE_AD") {
       const restarted = o.log.some((l) => l.object_id === ad.id && l.action_type === "PAUSE_AD" && l.mode === "auto" && within(l.created_at, REPAUSE_AFTER_DAYS, now));
-      const improving = !!now3 && now3.results > 0 && now3.cpa <= targetCpa;
+      const improving = !!now3 && now3.results > 0 && now3.cpa <= ad.targetCpa;
       actions.push({
         ad, type: rec.type, reason: rec.reason,
         blocked: warning ? "Tracking may be broken." : restarted ? "You turned it back on after Auto-Pilot paused it." : improving ? "The last 3 days are back under target." : null,
@@ -285,11 +287,11 @@ export function planAutoPilot(o: {
     if (raised.has(rec.objectId)) continue;
     const from = rec.currentBudget ?? 0;
     const to = rec.proposedBudget ?? 0;
-    const proven = (ad.resultLabel === "Purchases" && ad.revenue > 0 && ad.roas >= o.target.min_roas) || o.paidRoas >= o.target.min_roas;
-    const stillGood = !!now3 && now3.results > 0 && (now3.cpa <= targetCpa || (now3.revenue > 0 && now3.roas >= o.target.min_roas));
+    const proven = (ad.resultLabel === "Purchases" && ad.revenue > 0 && ad.roas >= ad.minRoas) || (o.paidRoas !== null && o.paidRoas >= ad.minRoas);
+    const stillGood = !!now3 && now3.results > 0 && (now3.cpa <= ad.targetCpa || (now3.revenue > 0 && now3.roas >= ad.minRoas));
     const blocked =
       !(Number(o.target.monthly_budget_idr) > 0) ? "Set a monthly budget limit first."
-      : !proven ? `No paid sales at ${o.target.min_roas}× ROAS yet, so a person decides.`
+      : !proven ? (o.paidRoas === null ? "WhatsApp sales are not split by product yet, so a person decides." : `No paid sales at ${ad.minRoas}× ROAS yet, so a person decides.`)
       : !stillGood ? "The last 3 days are no longer good enough."
       : scaleBlock({ objectId: rec.objectId, from, to, target: o.target, budget, log: o.log, now });
     if (!blocked) {

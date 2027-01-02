@@ -590,6 +590,7 @@ export default function AdDoctor() {
                         <div className="min-w-0 max-w-[240px]">
                           <div className="truncate font-semibold text-white" title={ad.name}>{ad.name}</div>
                           <div className="truncate text-[10px] text-slate-500" title={ad.campaignName}>{ad.campaignName}</div>
+                          {ad.product && <div className="truncate text-[10px] text-cyan-300/80">{ad.product} · target {formatIDR(ad.targetCpa)}</div>}
                         </div>
                       </div>
                     </td>
