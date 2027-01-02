@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getUnifiedDashboardData, type Platform } from "@/lib/services/dashboard";
-import { ACCOUNT_IDS } from "@/lib/services/metaCampaigns";
+import { usableAccountIds } from "@/lib/services/metaBusiness";
 import { getCurrentUser, hasFullAccess } from "@/lib/auth/currentUser";
 import { resolveGoogleCustomers } from "@/lib/services/googleAdsStats";
 
@@ -11,7 +11,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "Use /api/meta/my-campaigns" }, { status: 403 });
   }
 
-  const permitted = hasFullAccess(me.role) ? ACCOUNT_IDS : me.adAccountIds;
+  const permitted = hasFullAccess(me.role) ? await usableAccountIds() : me.adAccountIds;
 
   // Optional ?accounts=id1,id2 narrows the permitted set further (e.g. a
   // Business filter on the frontend). Anything outside `permitted` is dropped.

@@ -30,6 +30,19 @@ export async function graph<T>(path: string, params: Record<string, string> = {}
   return json;
 }
 
+// Follows Meta's paging, so a business with more than one page of assets comes back whole.
+export async function graphAll<T>(path: string, params: Record<string, string>): Promise<T[]> {
+  const rows: T[] = [];
+  let after = "";
+  for (let page = 0; page < 50; page++) {
+    const json = await graph<{ data: T[]; paging?: { cursors?: { after?: string }; next?: string } }>(path, { limit: "100", ...params, ...(after ? { after } : {}) });
+    rows.push(...json.data);
+    after = json.paging?.next ? json.paging.cursors?.after ?? "" : "";
+    if (!after) break;
+  }
+  return rows;
+}
+
 export async function fetchGrantedPermissions(): Promise<string[]> {
   const json = await graph<{ data: { permission: string; status: string }[] }>("/me/permissions");
   return json.data.filter((p) => p.status === "granted").map((p) => p.permission);
@@ -43,11 +56,11 @@ export interface DiscoveredAccount {
 
 // Instagram accounts reachable through Pages this token can see.
 export async function discoverAccounts(): Promise<DiscoveredAccount[]> {
-  const json = await graph<{
-    data: { name: string; instagram_business_account?: { id: string; username?: string } }[];
-  }>("/me/accounts", { fields: "name,instagram_business_account{id,username}", limit: "100" });
+  const pages = await graphAll<{ name: string; instagram_business_account?: { id: string; username?: string } }>("/me/accounts", {
+    fields: "name,instagram_business_account{id,username}",
+  });
 
-  return json.data
+  return pages
     .filter((p) => p.instagram_business_account)
     .map((p) => ({
       id: p.instagram_business_account!.id,

@@ -1,4 +1,4 @@
-import { graph } from "./instagram";
+import { graph, graphAll } from "./instagram";
 
 // Facebook Pages via the same System User token as Meta Ads. Follower counts
 // work with the permissions already granted (pages_read_engagement). Posts need
@@ -11,8 +11,8 @@ export interface DiscoveredPage {
 }
 
 export async function discoverPages(): Promise<DiscoveredPage[]> {
-  const json = await graph<{ data: { id: string; name: string }[] }>("/me/accounts", { fields: "id,name", limit: "100" });
-  return json.data.map((p) => ({ id: p.id, name: p.name }));
+  const pages = await graphAll<{ id: string; name: string }>("/me/accounts", { fields: "id,name" });
+  return pages.map((p) => ({ id: p.id, name: p.name }));
 }
 
 export interface PageBasics {

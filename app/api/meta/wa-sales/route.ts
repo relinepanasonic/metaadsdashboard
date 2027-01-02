@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/supabase/db";
 import { getCurrentUser, hasFullAccess } from "@/lib/auth/currentUser";
 import { fetchMetaAdsData } from "@/lib/services/metaAds";
-import { ACCOUNT_IDS } from "@/lib/services/metaCampaigns";
+import { usableAccountIds } from "@/lib/services/metaBusiness";
 import { isSuccessStage } from "@/lib/waSales/pipeline";
 
 // Every lead is a row now, so a period can hold more than one page of 1000.
@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
 
     const sinceIso = new Date(Date.now() - days * 86_400_000).toISOString();
 
-    const allowedAccounts = hasFullAccess(me.role) ? ACCOUNT_IDS : me.adAccountIds;
+    const allowedAccounts = hasFullAccess(me.role) ? await usableAccountIds() : me.adAccountIds;
     const [prodRes, goalRes, dealsRes, metaRes] = await Promise.all([
       db.from("client_products").select("*").eq("client_id", clientId).eq("is_active", true).order("created_at", { ascending: false }),
       db.from("client_sales_goals").select("*").eq("client_id", clientId).maybeSingle(),

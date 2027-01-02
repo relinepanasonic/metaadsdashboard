@@ -2,7 +2,7 @@ import { Plug, ChevronRight } from "lucide-react";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import PagePlaceholder from "@/components/PagePlaceholder";
-import { getCurrentUser } from "@/lib/auth/currentUser";
+import { getCurrentUser, hasFullAccess } from "@/lib/auth/currentUser";
 import { META_CONNECTED } from "@/lib/services/metaAds";
 import { googleConfigured } from "@/lib/services/googleAds";
 import { SEARCH_CONSOLE_CONFIGURED } from "@/lib/services/searchConsole";
@@ -12,7 +12,7 @@ export default async function ConnectionsPage() {
   if (me?.role === "client") redirect("/");
 
   const CONNECTIONS = [
-    { name: "Meta Graph API", detail: "act_1153490826516966", status: META_CONNECTED ? "Connected" : "Not linked", color: META_CONNECTED ? "#34d399" : "#fb7185", href: null as string | null },
+    { name: "Meta Business", detail: "Ad accounts, Pages and Instagram per client", status: META_CONNECTED ? "Connected" : "Not linked", color: META_CONNECTED ? "#34d399" : "#fb7185", href: me && hasFullAccess(me.role) ? "/connections/meta" : (null as string | null) },
     { name: "Google Ads API", detail: "REST + OAuth · Google Ads page", status: googleConfigured() ? "Connected" : "Setup needed", color: googleConfigured() ? "#34d399" : "#fbbf24", href: "/google-ads" },
     { name: "Google Search Console", detail: "SEO#1 module", status: SEARCH_CONSOLE_CONFIGURED ? "Configured" : "Setup needed", color: SEARCH_CONSOLE_CONFIGURED ? "#34d399" : "#fbbf24", href: "/seo/connect" },
     { name: "Supabase", detail: "ProfMetaAds", status: "Connected", color: "#34d399", href: null },

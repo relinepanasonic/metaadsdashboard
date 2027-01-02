@@ -16,8 +16,7 @@
 
 import type { PlatformDataset, TimeseriesPoint, CampaignRow } from "./types";
 import { round } from "./mockUtils";
-import { resolveClient } from "../clientMap";
-import { loadClientOverrides, type DateRange } from "./metaCampaigns";
+import { loadClientResolver, type DateRange } from "./metaCampaigns";
 
 const TOKEN = process.env.META_ACCESS_TOKEN;
 const DEFAULT_ACCOUNT = process.env.META_AD_ACCOUNT_ID || "1153490826516966";
@@ -80,7 +79,7 @@ async function graphGet(path: string, params: Record<string, string>): Promise<M
 
 // Fetch + shape data for a single ad account, optionally scoped to one client.
 async function fetchForAccount(accountId: string, range?: DateRange, clientFilter?: string): Promise<PlatformDataset> {
-  const [rows, overrides] = await Promise.all([
+  const [rows, clientOf] = await Promise.all([
     graphGet(`act_${accountId}/insights`, {
       fields: "campaign_id,campaign_name,spend,impressions,clicks,actions,action_values",
       level: "campaign",
@@ -88,10 +87,9 @@ async function fetchForAccount(accountId: string, range?: DateRange, clientFilte
       limit: "500",
       ...dateParams(range),
     }),
-    loadClientOverrides(accountId),
+    loadClientResolver(accountId),
   ]);
 
-  const clientOf = (id: string, name: string) => overrides.get(id) ?? resolveClient(name);
   const rowsInScope = clientFilter
     ? rows.filter((r) => clientOf(r.campaign_id ?? "", r.campaign_name ?? "") === clientFilter)
     : rows;
@@ -227,6 +225,12 @@ export async function fetchMetaAdsData(
   if (accountIds.length === 0) {
     throw new Error("No ad accounts assigned to this user yet.");
   }
-  const sets = await Promise.all(accountIds.map((id) => fetchForAccount(id, range, clientFilter)));
+  const sets = await Promise.all(
+    accountIds.map((id) =>
+      fetchForAccount(id, range, clientFilter).catch((err: Error) => {
+        throw new Error(`Ad account ${id}: ${err.message}`);
+      })
+    )
+  );
   return mergeDatasets(sets);
 }

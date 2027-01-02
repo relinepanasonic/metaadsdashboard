@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/supabase/db";
 import { getCurrentUser, hasFullAccess } from "@/lib/auth/currentUser";
-import { ACCOUNT_IDS } from "@/lib/services/metaCampaigns";
+import { usableAccountIds } from "@/lib/services/metaBusiness";
 import {
   DEFAULT_AD_TARGET,
   fetchAdDiagnosticsForWorkspace,
@@ -52,7 +52,7 @@ export async function GET(req: NextRequest) {
       if (!lRes.error && lRes.data) logs = lRes.data;
     }
 
-    const allowedAccounts = hasFullAccess(me.role) ? ACCOUNT_IDS : me.adAccountIds;
+    const allowedAccounts = hasFullAccess(me.role) ? await usableAccountIds() : me.adAccountIds;
     const ads = await fetchAdDiagnosticsForWorkspace({
       accountIds: allowedAccounts,
       clientName: clientName || null,
@@ -121,7 +121,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "Invalid Meta objectId" }, { status: 400 });
     }
 
-    const allowedAccounts = hasFullAccess(me.role) ? ACCOUNT_IDS : me.adAccountIds;
+    const allowedAccounts = hasFullAccess(me.role) ? await usableAccountIds() : me.adAccountIds;
     if (body.adAccountId && !allowedAccounts.includes(body.adAccountId)) {
       return NextResponse.json({ ok: false, error: "No access to this ad account." }, { status: 403 });
     }

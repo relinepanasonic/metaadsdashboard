@@ -6,9 +6,11 @@ import type { MetaAccount, CampaignTableRow } from "./types";
 import { resolveClient } from "../clientMap";
 import { round } from "./mockUtils";
 import { db } from "../supabase/db";
+import { campaignClient } from "../meta/adAccounts";
+import { loadAccountLinks, usableAccountIds, usableAdAccounts } from "./metaBusiness";
 
 // Load manual campaign->client overrides from Supabase (if configured).
-export async function loadClientOverrides(accountId: string): Promise<Map<string, string>> {
+async function loadClientOverrides(accountId: string): Promise<Map<string, string>> {
   const map = new Map<string, string>();
   if (!db) return map;
   try {
@@ -23,16 +25,16 @@ export async function loadClientOverrides(accountId: string): Promise<Map<string
   return map;
 }
 
+// Answers "whose campaign is this?" for one ad account.
+export async function loadClientResolver(accountId: string): Promise<(campaignId: string, campaignName: string) => string> {
+  const [overrides, { links }] = await Promise.all([loadClientOverrides(accountId), loadAccountLinks()]);
+  const link = links.get(accountId);
+  return (campaignId, campaignName) => campaignClient({ campaignId, campaignName, overrides, link, byName: resolveClient });
+}
+
 const TOKEN = process.env.META_ACCESS_TOKEN;
 const VERSION = process.env.META_API_VERSION || "v21.0";
 const BASE = `https://graph.facebook.com/${VERSION}`;
-
-// Ad accounts this token can read. Add ids here as more are granted access.
-export const ACCOUNT_IDS = (process.env.META_AD_ACCOUNT_IDS ||
-  "1153490826516966,1577569293165066,1228774344982974,1330160865464929")
-  .split(",")
-  .map((s) => s.trim())
-  .filter(Boolean);
 
 export const META_CONNECTED = Boolean(TOKEN);
 
@@ -63,19 +65,7 @@ async function graph<T>(path: string, params: Record<string, string>, fresh = fa
 // --- Accounts (for the Ad Account / Business filters) ----------------------
 export async function fetchMetaAccounts(): Promise<MetaAccount[]> {
   if (!TOKEN) throw new Error("Meta Ads not connected — set META_ACCESS_TOKEN.");
-  const results = await Promise.all(
-    ACCOUNT_IDS.map(async (id) => {
-      try {
-        const r = await graph<{ name?: string; business?: { name?: string } }>(`act_${id}`, {
-          fields: "name,business{name}",
-        });
-        return { id, name: r.name ?? `act_${id}`, business: r.business?.name ?? "" };
-      } catch {
-        return null; // skip accounts the token can't read
-      }
-    })
-  );
-  return results.filter((a): a is MetaAccount => a !== null);
+  return (await usableAdAccounts()).map(({ id, name, business }) => ({ id, name, business }));
 }
 
 // --- Result label + value based on objective -------------------------------
@@ -196,7 +186,7 @@ export async function setCampaignStatus(campaignId: string, status: "ACTIVE" | "
 export async function fetchMetaCampaigns(accountId: string, range?: DateRange): Promise<CampaignTableRow[]> {
   if (!TOKEN) throw new Error("Meta Ads not connected — set META_ACCESS_TOKEN.");
 
-  const [campaignsRes, insightsRes, overrides] = await Promise.all([
+  const [campaignsRes, insightsRes, clientOf] = await Promise.all([
     // Status must never be a couple of minutes stale: someone may have just paused a campaign here or in Meta.
     graph<{ data: CampaignObj[] }>(`act_${accountId}/campaigns`, {
       fields: "name,status,effective_status,objective,daily_budget,lifetime_budget",
@@ -208,7 +198,7 @@ export async function fetchMetaCampaigns(accountId: string, range?: DateRange): 
       limit: "200",
       ...dateParams(range),
     }),
-    loadClientOverrides(accountId),
+    loadClientResolver(accountId),
   ]);
 
   const metrics = new Map<string, InsightObj>();
@@ -222,7 +212,7 @@ export async function fetchMetaCampaigns(accountId: string, range?: DateRange): 
     const { value: results, label: resultLabel } = computeResult(c.objective, m?.actions);
     return {
       id: c.id,
-      client: overrides.get(c.id) ?? resolveClient(c.name),
+      client: clientOf(c.id, c.name),
       name: c.name,
       status: c.status,
       delivery: deliveryLabel(c.effective_status),
@@ -245,7 +235,7 @@ export async function fetchMetaCampaigns(accountId: string, range?: DateRange): 
 // one account).
 export async function fetchCampaignsForClient(clientName: string, range?: DateRange): Promise<CampaignTableRow[]> {
   const results = await Promise.all(
-    ACCOUNT_IDS.map((id) => fetchMetaCampaigns(id, range).catch(() => [] as CampaignTableRow[]))
+    (await usableAccountIds()).map((id) => fetchMetaCampaigns(id, range).catch(() => [] as CampaignTableRow[]))
   );
   return results.flat().filter((c) => c.client === clientName);
 }

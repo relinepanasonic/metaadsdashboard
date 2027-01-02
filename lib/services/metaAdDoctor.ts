@@ -7,8 +7,8 @@
 // ============================================================================
 
 import { db } from "@/lib/supabase/db";
-import { resolveClient } from "@/lib/clientMap";
-import { ACCOUNT_IDS, loadClientOverrides, type DateRange } from "./metaCampaigns";
+import { loadClientResolver, type DateRange } from "./metaCampaigns";
+import { autoPilotAccountIds } from "./metaBusiness";
 import { round } from "./mockUtils";
 
 const TOKEN = process.env.META_ACCESS_TOKEN;
@@ -324,12 +324,11 @@ export async function fetchAdDiagnosticsForWorkspace(opts: {
   target: WorkspaceAdTarget;
 }): Promise<DiagnosedAd[]> {
   if (!TOKEN) throw new Error("Meta Ads not connected — set META_ACCESS_TOKEN.");
-  const ids = opts.accountIds.length > 0 ? opts.accountIds : ACCOUNT_IDS;
 
   const perAccount = await Promise.all(
-    ids.map(async (accountId) => {
+    opts.accountIds.map(async (accountId) => {
       try {
-        const [adsRes, insRes, overrides] = await Promise.all([
+        const [adsRes, insRes, clientOf] = await Promise.all([
           graphGet<{ data?: RawAd[] }>(
             `act_${accountId}/ads`,
             {
@@ -345,7 +344,7 @@ export async function fetchAdDiagnosticsForWorkspace(opts: {
             limit: "250",
             ...dateParams(opts.range),
           }),
-          loadClientOverrides(accountId),
+          loadClientResolver(accountId),
         ]);
 
         const insightMap = new Map<string, RawAdInsight>();
@@ -357,7 +356,7 @@ export async function fetchAdDiagnosticsForWorkspace(opts: {
         for (const a of adsRes.data ?? []) {
           const campId = a.campaign?.id || a.campaign_id || "";
           const campName = a.campaign?.name || "";
-          const client = overrides.get(campId) ?? resolveClient(campName);
+          const client = clientOf(campId, campName);
 
           if (opts.clientName && client.toLowerCase() !== opts.clientName.toLowerCase()) continue;
 
@@ -457,14 +456,16 @@ export async function runMetaAutoRulesCron(): Promise<{ client: string; executed
   const { data: targets, error } = await db.from("meta_ad_targets").select("*").eq("auto_execute", true);
   if (error || !targets || targets.length === 0) return [];
 
+  const accountIds = await autoPilotAccountIds();
   const summary: { client: string; executed: number; actions: string[] }[] = [];
 
   for (const t of targets as WorkspaceAdTarget[]) {
     const actions: string[] = [];
+    if (!t.client_name) continue; // without a name it would act on every client's ads
     try {
       const ads = await fetchAdDiagnosticsForWorkspace({
-        accountIds: ACCOUNT_IDS,
-        clientName: t.client_name || null,
+        accountIds,
+        clientName: t.client_name,
         range: { preset: "last_3d" },
         target: t,
       });

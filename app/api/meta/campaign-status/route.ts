@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/supabase/db";
 import { getCurrentUser, hasFullAccess } from "@/lib/auth/currentUser";
-import { ACCOUNT_IDS, fetchCampaignInfo, setCampaignStatus } from "@/lib/services/metaCampaigns";
+import { usableAccountIds } from "@/lib/services/metaBusiness";
+import { fetchCampaignInfo, setCampaignStatus } from "@/lib/services/metaCampaigns";
 
 // Switch a Meta campaign on (ACTIVE) or off (PAUSED) from the Meta Ads page.
 // This spends or stops real money, so:
@@ -23,7 +24,7 @@ export async function POST(req: NextRequest) {
   try {
     const before = await fetchCampaignInfo(campaignId);
 
-    const allowed = hasFullAccess(me.role) ? ACCOUNT_IDS : me.adAccountIds;
+    const allowed = hasFullAccess(me.role) ? await usableAccountIds() : me.adAccountIds;
     if (!allowed.includes(before.accountId)) {
       return NextResponse.json({ ok: false, error: "You don't have access to this campaign's ad account." }, { status: 403 });
     }
