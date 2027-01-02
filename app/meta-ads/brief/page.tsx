@@ -1,5 +1,5 @@
-import ProductBriefs from "@/components/meta-ads/ProductBriefs";
+import CampaignBriefs from "@/components/meta-ads/CampaignBriefs";
 
-export default function ProductBriefPage() {
-  return <ProductBriefs />;
+export default function CampaignBriefPage() {
+  return <CampaignBriefs />;
 }

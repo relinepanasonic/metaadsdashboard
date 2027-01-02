@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "test": "tsx --test lib/seo/keywordPool.test.ts lib/waSales/pipeline.test.ts lib/meta/adAccounts.test.ts lib/format.test.ts lib/waSales/roasTarget.test.ts lib/meta/adRules.test.ts lib/meta/productBrief.test.ts",
+    "test": "tsx --test lib/seo/keywordPool.test.ts lib/waSales/pipeline.test.ts lib/meta/adAccounts.test.ts lib/format.test.ts lib/waSales/roasTarget.test.ts lib/meta/adRules.test.ts lib/meta/productBrief.test.ts lib/meta/campaignBrief.test.ts",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",

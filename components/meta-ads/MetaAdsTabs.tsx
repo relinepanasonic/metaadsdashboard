@@ -6,7 +6,7 @@ import { LayoutDashboard, Megaphone, Users2, Users, Activity, ClipboardList } fr
 
 const TABS = [
   { href: "/meta-ads", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/meta-ads/brief", label: "Product Brief", icon: ClipboardList },
+  { href: "/meta-ads/brief", label: "Campaign Brief", icon: ClipboardList },
   { href: "/meta-ads/campaigns", label: "Campaigns", icon: Megaphone },
   { href: "/meta-ads/ad-doctor", label: "Ad Doctor & Rules", icon: Activity },
   { href: "/meta-ads/audience", label: "Audience", icon: Users2 },

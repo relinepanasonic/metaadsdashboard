@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { briefForCampaign, briefRow, briefTargets, campaignName, cleanPlan, targetForAd, unknownNumbers, type BriefNumbers } from "./productBrief";
+import { briefForCampaign, briefTargets, campaignName, cleanPlan, targetForAd, unknownNumbers, type BriefNumbers } from "./productBrief";
 
 const workshop: BriefNumbers = { price_idr: 99_000, margin_pct: 80, closing_rate_pct: 10, sell_by: "whatsapp", custom_target_idr: 0, daily_budget_idr: 50_000 };
 
@@ -19,7 +19,7 @@ test("a typed target wins, and is flagged when it loses money", () => {
   const t = briefTargets({ ...workshop, custom_target_idr: 5000 })!;
   assert.equal(t.target, 5000);
   assert.equal(t.perSale, 50_000);
-  assert.deepEqual(t.month, { results: 300, sales: 30, adSpend: 1_500_000, revenue: 2_970_000, profit: 876_000 });
+  assert.deepEqual(t.month, { days: 30, results: 300, sales: 30, adSpend: 1_500_000, revenue: 2_970_000, profit: 876_000 });
   assert.equal(t.losesMoney, false);
   assert.equal(briefTargets({ ...workshop, custom_target_idr: 8000 })!.losesMoney, true);
 });
@@ -60,11 +60,4 @@ test("an AI answer is cleaned, and refused without a usable ad", () => {
   assert.deepEqual([p.audience.age_min, p.audience.age_max, p.audience.locations], [18, 65, "Indonesia"]);
   assert.deepEqual(p.questions, ["?", "3"]);
   assert.equal(p.whatsapp, null);
-});
-
-test("a brief needs a name and a price", () => {
-  assert.deepEqual(briefRow({ client_id: "c", price_idr: 5 }), { error: "Enter the product or service name." });
-  assert.deepEqual(briefRow({ client_id: "c", name: "A" }), { error: "Enter the price." });
-  const r = briefRow({ client_id: "c", name: " A | B ", price_idr: "99000", sell_by: "x" });
-  assert.ok("row" in r && r.row.name === "A B" && r.row.sell_by === "whatsapp" && r.row.price_idr === 99_000);
 });

@@ -21,6 +21,8 @@ export interface ProductBrief {
   avoid: string;
   link: string;
   campaign_ids: string[];
+  setup: BriefSetup;
+  created: Created;
   plan: AdPlan | null;
   plan_at: string | null;
   approved_at: string | null;
@@ -28,7 +30,36 @@ export interface ProductBrief {
   updated_at: string;
 }
 
+export interface BriefSetup {
+  locations?: string[]; // "Indonesia", or names of cities and provinces
+  start?: string; // YYYY-MM-DD, WIB
+  end?: string;
+  account_id?: string;
+  page_id?: string;
+  instagram_id?: string;
+}
+
+/** What already exists in Meta. Filled in step by step, so a second try continues instead of making copies. */
+export interface Created {
+  tried?: boolean;
+  campaign_id?: string;
+  adset_id?: string;
+  ads?: Record<string, { creative_id?: string; ad_id?: string }>; // by ad name
+  notes?: string[];
+  done_at?: string;
+}
+
+export interface AdMedia {
+  kind: "video" | "image";
+  id: string; // Meta video id or image hash
+  label: string;
+  account_id: string; // media only works inside its own ad account
+}
+
 export interface PlanAd {
+  name: string;
+  reuse_ad: string; // take the video or image of this existing ad
+  media: AdMedia | null;
   angle: string;
   why: string;
   hook_say: string;
@@ -43,12 +74,12 @@ export interface AdPlan {
   questions: string[]; // facts the AI missed in the brief
   audience: { summary: string; age_min: number; age_max: number; locations: string };
   ads: PlanAd[];
-  whatsapp: { ready_message: string; first_reply: string; follow_up: string } | null;
+  whatsapp: { greeting: string; ready_message: string; first_reply: string; follow_up: string } | null;
 }
 
 export type BriefNumbers = Pick<ProductBrief, "price_idr" | "margin_pct" | "closing_rate_pct" | "sell_by" | "custom_target_idr" | "daily_budget_idr">;
 
-const clamp = (n: unknown, min: number, max: number, fallback: number) => {
+export const clamp = (n: unknown, min: number, max: number, fallback: number) => {
   const v = Number(n);
   return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
 };
@@ -66,10 +97,10 @@ export interface BriefTargets {
   losesMoney: boolean;
   learningBudget: number; // a day, for 50 results a week
   budget: "none" | "low" | "slow" | "good";
-  month: { results: number; sales: number; adSpend: number; revenue: number; profit: number };
+  month: { days: number; results: number; sales: number; adSpend: number; revenue: number; profit: number };
 }
 
-export function briefTargets(b: BriefNumbers): BriefTargets | null {
+export function briefTargets(b: BriefNumbers, days = 30): BriefTargets | null {
   const price = Number(b.price_idr) || 0;
   if (price <= 0) return null;
   const profit = (price * clamp(b.margin_pct, 1, 100, 35)) / 100;
@@ -81,7 +112,7 @@ export function briefTargets(b: BriefNumbers): BriefTargets | null {
   const target = byChat ? perChat : perSale;
   const daily = Number(b.daily_budget_idr) || 0;
   const learningBudget = (target * LEARNING_RESULTS) / 7;
-  const results = (daily * 30) / target;
+  const results = (daily * days) / target;
   const sales = byChat ? results * closing : results;
   return {
     perSale: Math.round(perSale),
@@ -93,11 +124,12 @@ export function briefTargets(b: BriefNumbers): BriefTargets | null {
     learningBudget: Math.ceil(learningBudget / 1000) * 1000,
     budget: daily <= 0 ? "none" : daily >= learningBudget ? "good" : daily >= target * 3 ? "slow" : "low",
     month: {
+      days,
       results: Math.round(results),
       sales: Math.round(sales),
-      adSpend: daily * 30,
+      adSpend: daily * days,
       revenue: Math.round(sales * price),
-      profit: Math.round(sales * profit - daily * 30),
+      profit: Math.round(sales * profit - daily * days),
     },
   };
 }
@@ -110,7 +142,7 @@ export function targetForAd(b: BriefNumbers, resultLabel: string): { target_cpa_
 
 // ---------------------------------------------------------------- campaigns
 
-const tidy = (s: string) => s.replace(/[|\s]+/g, " ").trim();
+export const tidy = (s: string) => s.replace(/[|\s]+/g, " ").trim();
 const same = (a: string, b: string) => tidy(a).toLowerCase() === tidy(b).toLowerCase();
 
 export function campaignName(b: Pick<ProductBrief, "client_name" | "name" | "sell_by">): string {
@@ -147,17 +179,23 @@ export function unknownNumbers(text: string, brief: Pick<ProductBrief, "name" | 
 
 export const adCopy = (a: PlanAd) => [a.hook_say, a.hook_screen, a.script, a.primary_text, a.headline].join("\n");
 
-const str = (v: unknown, max = 3000) => (typeof v === "string" ? v.trim().slice(0, max) : typeof v === "number" ? String(v) : "");
-const obj = (v: unknown) => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
+export const str = (v: unknown, max = 3000) => (typeof v === "string" ? v.trim().slice(0, max) : typeof v === "number" ? String(v) : "");
+export const obj = (v: unknown) => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
 
 /** Reads an AI answer or an edited plan from the screen into a safe shape. Null = there is no usable ad in it. */
 export function cleanPlan(raw: unknown, sellBy: ProductBrief["sell_by"]): AdPlan | null {
   const r = obj(raw);
   const ads = (Array.isArray(r.ads) ? r.ads : [])
     .slice(0, 6)
-    .map((x) => {
+    .map((x, i) => {
       const a = obj(x);
+      const m = obj(a.media);
+      const media: AdMedia | null =
+        (m.kind === "video" || m.kind === "image") && str(m.id) && str(m.account_id)
+          ? { kind: m.kind, id: str(m.id, 100), label: str(m.label, 120), account_id: str(m.account_id, 40) }
+          : null;
       return {
+        name: tidy(str(a.name, 80)) || `Ad ${i + 1}`, reuse_ad: str(a.reuse_ad, 200), media,
         angle: str(a.angle, 120), why: str(a.why, 400), hook_say: str(a.hook_say, 300), hook_screen: str(a.hook_screen, 120),
         filming: str(a.filming, 500), script: str(a.script), primary_text: str(a.primary_text), headline: str(a.headline, 150),
       };
@@ -171,32 +209,9 @@ export function cleanPlan(raw: unknown, sellBy: ProductBrief["sell_by"]): AdPlan
     questions: (Array.isArray(r.questions) ? r.questions : []).map((q) => str(q, 300)).filter(Boolean).slice(0, 8),
     audience: { summary: str(aud.summary, 600), age_min: min, age_max: Math.round(clamp(aud.age_max, min, 65, 55)), locations: str(aud.locations, 200) || "Indonesia" },
     ads,
-    whatsapp: sellBy === "whatsapp" ? { ready_message: str(wa.ready_message, 500), first_reply: str(wa.first_reply, 1500), follow_up: str(wa.follow_up, 1000) } : null,
+    whatsapp: sellBy === "whatsapp" ? { greeting: str(wa.greeting, 300), ready_message: str(wa.ready_message, 500), first_reply: str(wa.first_reply, 1500), follow_up: str(wa.follow_up, 1000) } : null,
   };
 }
 
-// ---------------------------------------------------------------- saving
-
-export const TEXT_FIELDS = ["audience", "problem", "offer", "proof", "avoid", "link"] as const;
-
-/** The row to save from what the screen sent, or what is wrong with it. */
-export function briefRow(body: Record<string, unknown>): { row: Omit<ProductBrief, "id" | "campaign_ids" | "plan" | "plan_at" | "approved_at" | "approved_by" | "updated_at"> } | { error: string } {
-  const name = tidy(str(body.name, 120));
-  const client_id = str(body.client_id, 80);
-  const price = Math.round(Number(body.price_idr) || 0);
-  if (!client_id) return { error: "Choose a workspace first." };
-  if (!name) return { error: "Enter the product or service name." };
-  if (price <= 0) return { error: "Enter the price." };
-  const text = Object.fromEntries(TEXT_FIELDS.map((k) => [k, str(body[k], 4000)])) as Record<(typeof TEXT_FIELDS)[number], string>;
-  return {
-    row: {
-      client_id, client_name: str(body.client_name, 120), name, price_idr: price,
-      margin_pct: clamp(body.margin_pct, 1, 100, 35),
-      closing_rate_pct: clamp(body.closing_rate_pct, 0.5, 100, 10),
-      sell_by: body.sell_by === "website" ? "website" : "whatsapp",
-      custom_target_idr: Math.max(0, Math.round(Number(body.custom_target_idr) || 0)),
-      daily_budget_idr: Math.max(0, Math.round(Number(body.daily_budget_idr) || 0)),
-      ...text,
-    },
-  };
-}
+/** A brief as read from the database, with its plan in today's shape (older plans have no ad names or media). */
+export const withPlan = <T extends Pick<ProductBrief, "sell_by" | "plan">>(b: T): T => ({ ...b, plan: b.plan ? cleanPlan(b.plan, b.sell_by) : null });
