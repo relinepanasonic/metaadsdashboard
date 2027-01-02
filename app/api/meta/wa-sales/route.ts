@@ -3,6 +3,26 @@ import { db } from "@/lib/supabase/db";
 import { getCurrentUser, hasFullAccess } from "@/lib/auth/currentUser";
 import { fetchMetaAdsData } from "@/lib/services/metaAds";
 import { ACCOUNT_IDS } from "@/lib/services/metaCampaigns";
+import { isSuccessStage } from "@/lib/waSales/pipeline";
+
+// Every lead is a row now, so a period can hold more than one page of 1000.
+async function dealsSince(clientId: string, sinceIso: string) {
+  const rows: Record<string, unknown>[] = [];
+  for (let from = 0; from < 10_000; from += 1000) {
+    const { data, error } = await db!
+      .from("wa_sales_deals")
+      .select("*")
+      .eq("client_id", clientId)
+      .gte("closed_at", sinceIso)
+      .order("closed_at", { ascending: false })
+      .order("id")
+      .range(from, from + 999);
+    if (error) return { data: rows, error };
+    rows.push(...(data ?? []));
+    if ((data ?? []).length < 1000) break;
+  }
+  return { data: rows, error: null };
+}
 
 async function requireStaff() {
   const me = await getCurrentUser();
@@ -31,13 +51,15 @@ export async function GET(req: NextRequest) {
     const [prodRes, goalRes, dealsRes, metaRes] = await Promise.all([
       db.from("client_products").select("*").eq("client_id", clientId).eq("is_active", true).order("created_at", { ascending: false }),
       db.from("client_sales_goals").select("*").eq("client_id", clientId).maybeSingle(),
-      db.from("wa_sales_deals").select("*").eq("client_id", clientId).gte("closed_at", sinceIso).order("closed_at", { ascending: false }).limit(200),
+      dealsSince(clientId, sinceIso),
       fetchMetaAdsData(allowedAccounts, { preset: days <= 7 ? "last_7d" : days <= 14 ? "last_14d" : "last_30d" }, clientName || undefined).catch(() => null),
     ]);
 
     if (prodRes.error && /client_products|does not exist|schema cache/i.test(prodRes.error.message)) {
       return NextResponse.json({ ok: true, products: [], goal: null, deals: [], adSpend: 0, waChats: 0, needsMigration: true });
     }
+
+    if (dealsRes.error) return NextResponse.json({ ok: false, error: dealsRes.error.message }, { status: 500 });
 
     // Ensure every workspace has a goal row (with an auto-generated webhook_secret ready to copy)
     let goal = goalRes.data;
@@ -71,7 +93,7 @@ export async function POST(req: NextRequest) {
     if (!db) return NextResponse.json({ ok: false, error: "Database not configured" }, { status: 500 });
 
     const body = (await req.json().catch(() => ({}))) as {
-      kind?: "product" | "goal" | "deal" | "apply_to_ad_doctor";
+      kind?: "product" | "goal" | "deal" | "apply_to_ad_doctor" | "success_stage";
       clientId?: string;
       clientName?: string;
       // product
@@ -96,6 +118,8 @@ export async function POST(req: NextRequest) {
       notes?: string;
       // apply_to_ad_doctor
       targetCpaIdr?: number;
+      // success_stage
+      successStage?: string;
     };
 
     const clientId = (body.clientId ?? "").trim();
@@ -140,6 +164,22 @@ export async function POST(req: NextRequest) {
         .single();
       if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
       return NextResponse.json({ ok: true, goal: data });
+    }
+
+    if (body.kind === "success_stage") {
+      if (!isSuccessStage(body.successStage)) return NextResponse.json({ ok: false, error: "Choose a pipeline stage." }, { status: 400 });
+      const { data, error } = await db
+        .from("client_sales_goals")
+        .update({ success_stage: body.successStage, updated_at: new Date().toISOString() })
+        .eq("client_id", clientId)
+        .select("client_id")
+        .maybeSingle();
+      if (error) {
+        const missing = /success_stage/.test(error.message);
+        return NextResponse.json({ ok: false, error: missing ? "Run supabase/migrations/0050_wa_sales_pipeline.sql first." : error.message }, { status: 400 });
+      }
+      if (!data) return NextResponse.json({ ok: false, error: "This workspace has no WA Sales settings yet. Reload the page." }, { status: 404 });
+      return NextResponse.json({ ok: true, successStage: body.successStage });
     }
 
     if (body.kind === "deal") {

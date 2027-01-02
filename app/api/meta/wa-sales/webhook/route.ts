@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/supabase/db";
+import { isStage, mergeReached } from "@/lib/waSales/pipeline";
 
 // Incoming webhook for "Oli Fefe Chatbot" (or any external WhatsApp sales chatbot).
 // Auth: Authorization: Bearer <workspace.webhook_secret>  (or header x-webhook-secret)
@@ -19,6 +20,9 @@ interface WebhookPayload {
   ad_ref?: string;            // optional: [REF-A1] or Meta ad_id detected in WA greeting
   notes?: string;
   closed_at?: string;
+  stage?: string;             // exact pipeline stage (see lib/waSales/pipeline.ts)
+  reached?: Record<string, string>; // stage -> ISO time it was reached
+  lead_channel?: string;      // where the lead came from: meta_ads, google_ads, organic...
 }
 
 function readSecret(req: NextRequest): string {
@@ -93,10 +97,26 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // The pipeline is only written when the chatbot sends it, so an older sender never wipes it.
+  const externalRef = (b.external_ref ?? "").trim() || null;
+  let pipeline: { stage?: string; reached?: Record<string, string>; lead_channel?: string } = {};
+  if (isStage(b.stage)) {
+    let before: unknown = null;
+    if (externalRef) {
+      const { data, error } = await db.from("wa_sales_deals").select("reached").eq("client_id", goal.client_id).eq("external_ref", externalRef).maybeSingle();
+      if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+      before = data?.reached;
+    }
+    pipeline = { stage: b.stage, reached: mergeReached(before, b.reached) };
+  }
+  const channel = (b.lead_channel ?? "").trim().slice(0, 40);
+  if (channel) pipeline.lead_channel = channel;
+
   const row = {
+    ...pipeline,
     client_id: goal.client_id,
     client_name: goal.client_name,
-    external_ref: (b.external_ref ?? "").trim() || null,
+    external_ref: externalRef,
     source: "chatbot" as const,
     customer_name: (b.customer_name ?? "").trim() || null,
     customer_phone: (b.customer_phone ?? "").trim() || null,

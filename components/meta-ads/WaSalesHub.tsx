@@ -19,6 +19,7 @@ import {
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import CustomSelect from "@/components/CustomSelect";
 import { formatIDR, formatNumber } from "@/lib/format";
+import { DEFAULT_SUCCESS_STAGE, isFromAd, isSuccessStage, pipelineNumbers, stageLabel, SUCCESS_STAGES } from "@/lib/waSales/pipeline";
 
 interface ProductRow {
   id: string;
@@ -36,6 +37,7 @@ interface GoalRow {
   est_aov_idr: number;
   est_margin_pct: number;
   webhook_secret: string;
+  success_stage?: string; // missing until migration 0050 is run
 }
 
 interface DealRow {
@@ -50,7 +52,12 @@ interface DealRow {
   ad_ref: string | null;
   notes: string | null;
   closed_at: string;
+  stage?: string | null;
+  reached?: Record<string, string> | null;
+  lead_channel?: string | null;
 }
+
+const LIST_MAX = 100; // rows drawn in the deals list; the numbers use every deal
 
 const STATUS_BADGE: Record<DealRow["status"], string> = {
   closed: "bg-emerald-500/15 text-emerald-300",
@@ -95,6 +102,8 @@ export default function WaSalesHub() {
   const [deals, setDeals] = useState<DealRow[]>([]);
   const [adSpend, setAdSpend] = useState(0);
   const [waChats, setWaChats] = useState(0);
+  const [successStage, setSuccessStage] = useState(DEFAULT_SUCCESS_STAGE);
+  const [adsOnly, setAdsOnly] = useState(false);
 
   // Goal inputs
   const [monthlyRev, setMonthlyRev] = useState("50000000");
@@ -146,6 +155,7 @@ export default function WaSalesHub() {
         setCustomAov(String(g.est_aov_idr));
         setEstMargin(String(g.est_margin_pct));
       }
+      setSuccessStage(isSuccessStage(g?.success_stage) ? g.success_stage : DEFAULT_SUCCESS_STAGE);
     } catch (e) {
       setToast({ ok: false, text: (e as Error).message });
     } finally {
@@ -175,11 +185,13 @@ export default function WaSalesHub() {
     const breakEvenCostPerChat = Math.round(grossProfitPerDeal * (closePct / 100));
     const safeTargetCpa = Math.max(5000, Math.round(breakEvenCostPerChat * 0.6)); // keep 40% profit buffer
 
-    const closedDeals = deals.filter((d) => d.status === "closed");
-    const actualRevenue = closedDeals.reduce((s, d) => s + Number(d.amount_idr || 0), 0);
-    const trueRoas = adSpend > 0 && actualRevenue > 0 ? actualRevenue / adSpend : 0;
-    const actualClosingRate = waChats > 0 && closedDeals.length > 0 ? (closedDeals.length / waChats) * 100 : 0;
-    const goalPct = revGoal > 0 ? Math.min(100, Math.round((actualRevenue / revGoal) * 100)) : 0;
+    const pipeline = pipelineNumbers(adsOnly ? deals.filter(isFromAd) : deals, {
+      successStage,
+      since: new Date(Date.now() - Number(days) * 86_400_000),
+      adSpend,
+      waChats,
+    });
+    const goalPct = revGoal > 0 ? Math.min(100, Math.round((pipeline.revenue / revGoal) * 100)) : 0;
 
     return {
       catalogAvgPrice,
@@ -190,13 +202,30 @@ export default function WaSalesHub() {
       chatsNeeded,
       breakEvenCostPerChat,
       safeTargetCpa,
-      closedCount: closedDeals.length,
-      actualRevenue,
-      trueRoas,
-      actualClosingRate,
+      ...pipeline,
       goalPct,
     };
-  }, [products, customAov, estMargin, monthlyRev, closingRate, deals, adSpend, waChats]);
+  }, [products, customAov, estMargin, monthlyRev, closingRate, deals, adSpend, waChats, successStage, adsOnly, days]);
+
+  async function changeSuccessStage(next: string) {
+    const before = successStage;
+    setSuccessStage(next);
+    setBusy("success");
+    setToast(null);
+    try {
+      const res = await fetch("/api/meta/wa-sales", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "success_stage", clientId, clientName, successStage: next }),
+      }).then((r) => r.json());
+      if (!res.ok) throw new Error(res.error);
+    } catch (e) {
+      setSuccessStage(before);
+      setToast({ ok: false, text: (e as Error).message });
+    } finally {
+      setBusy("");
+    }
+  }
 
   async function saveGoal() {
     setBusy("goal");
@@ -357,6 +386,18 @@ export default function WaSalesHub() {
         </div>
       )}
 
+      {!needsMigration && goal && goal.success_stage === undefined && (
+        <div
+          className="glass-panel flex items-start gap-3 p-4 text-xs text-amber-200"
+          style={{ boxShadow: "inset 0 0 0 1px rgba(251,191,36,0.35)" }}
+        >
+          <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-400" />
+          <span>
+            Run <strong>supabase/migrations/0050_wa_sales_pipeline.sql</strong> in Supabase SQL Editor to receive chatbot deals and save what counts as a success.
+          </span>
+        </div>
+      )}
+
       {toast && (
         <div
           className={`flex items-center gap-2 rounded-xl px-4 py-3 text-xs ${
@@ -373,14 +414,14 @@ export default function WaSalesHub() {
         <div className="glass-panel p-4 sm:p-5">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">True WA ROAS</div>
           <div className="mt-1.5 text-2xl font-black text-emerald-300 sm:text-3xl">
-            {metrics.trueRoas > 0 ? `${metrics.trueRoas.toFixed(2)}×` : "—"}
+            {metrics.roas > 0 ? `${metrics.roas.toFixed(2)}×` : "—"}
           </div>
-          <div className="mt-1 text-[11px] text-slate-500">WA revenue ÷ Meta spend</div>
+          <div className="mt-1 text-[11px] text-slate-500">Paid deals ÷ Meta spend</div>
         </div>
 
         <div className="glass-panel p-4 sm:p-5">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">WA Sales ({days}d)</div>
-          <div className="mt-1.5 truncate text-xl font-black text-white sm:text-2xl">{formatIDR(metrics.actualRevenue)}</div>
+          <div className="mt-1.5 truncate text-xl font-black text-white sm:text-2xl">{formatIDR(metrics.revenue)}</div>
           <div className="mt-1 text-[11px] text-slate-500">{metrics.goalPct}% of monthly goal</div>
         </div>
 
@@ -388,7 +429,7 @@ export default function WaSalesHub() {
           <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Closed Deals</div>
           <div className="mt-1.5 text-2xl font-black text-cyan-300 sm:text-3xl">{formatNumber(metrics.closedCount)}</div>
           <div className="mt-1 text-[11px] text-slate-500">
-            {metrics.actualClosingRate > 0 ? `${metrics.actualClosingRate.toFixed(1)}% close rate` : `${formatNumber(waChats)} WA chats`}
+            {metrics.closingRate > 0 ? `${metrics.closingRate.toFixed(1)}% close rate` : `${formatNumber(waChats)} WA chats`}
           </div>
         </div>
 
@@ -398,6 +439,73 @@ export default function WaSalesHub() {
           <div className="mt-1 text-[11px] text-slate-500">{clientName || "Workspace"}</div>
         </div>
       </div>
+
+      {/* What counts as a success: a pipeline stage of Oli Fefe Chatbot */}
+      <section className="glass-panel flex flex-col gap-5 p-4 sm:p-5">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="w-full sm:w-[260px]">
+            <span className={labelCls}>Count as success from</span>
+            <CustomSelect
+              size="sm"
+              value={successStage}
+              onChange={changeSuccessStage}
+              options={SUCCESS_STAGES.map((s) => ({ value: s, label: stageLabel(s) }))}
+            />
+          </div>
+          <div role="group" aria-label="Which leads to count" className="inline-flex rounded-xl border border-white/[0.1] p-1">
+            {[
+              { ads: false, label: "All leads" },
+              { ads: true, label: "Ads only" },
+            ].map((o) => (
+              <button
+                key={o.label}
+                type="button"
+                aria-pressed={adsOnly === o.ads}
+                onClick={() => setAdsOnly(o.ads)}
+                className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
+                  adsOnly === o.ads ? "bg-cyan-500/15 text-cyan-200" : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Successes ({days}d)</div>
+            <div className="mt-1 text-xl font-black text-cyan-300 sm:text-2xl">{formatNumber(metrics.successCount)}</div>
+            <div className="mt-1 text-[11px] text-slate-500">{stageLabel(successStage)} or further</div>
+          </div>
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Cost per Success</div>
+            <div className="mt-1 truncate text-xl font-black text-white sm:text-2xl">
+              {metrics.costPerSuccess > 0 ? formatIDR(Math.round(metrics.costPerSuccess)) : "—"}
+            </div>
+            <div className="mt-1 text-[11px] text-slate-500">Meta spend ÷ successes</div>
+          </div>
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Success Rate</div>
+            <div className="mt-1 text-xl font-black text-white sm:text-2xl">
+              {metrics.successRate > 0 ? `${metrics.successRate.toFixed(1)}%` : "—"}
+            </div>
+            <div className="mt-1 text-[11px] text-slate-500">of {formatNumber(waChats)} WA chats</div>
+          </div>
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Invoiced ROAS</div>
+            <div className="mt-1 text-xl font-black text-white sm:text-2xl">
+              {metrics.invoicedRoas > 0 ? `${metrics.invoicedRoas.toFixed(2)}×` : "—"}
+            </div>
+            <div className="mt-1 truncate text-[11px] text-slate-500">{formatIDR(metrics.invoicedValue)} invoiced, paid or not</div>
+          </div>
+        </div>
+        {adsOnly && (
+          <p className="text-[11px] text-slate-500">
+            Ads only: leads whose first message matched a Meta ad in the chat dashboard&apos;s sources, or carried a [REF-...] tag. It also applies to the cards above.
+          </p>
+        )}
+      </section>
 
       {/* 2. Clean Sub-Tab Navigation + Period Picker */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-3.5">
@@ -747,11 +855,11 @@ export default function WaSalesHub() {
               <>
                 {/* Mobile Card Stack */}
                 <div className="flex flex-col gap-3 sm:hidden">
-                  {deals.map((d) => (
+                  {deals.slice(0, LIST_MAX).map((d) => (
                     <div key={d.id} className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-3.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${STATUS_BADGE[d.status]}`}>
-                          {d.status}
+                          {d.stage ? stageLabel(d.stage) : d.status}
                         </span>
                         <span className="text-sm font-black text-white">{formatIDR(Number(d.amount_idr))}</span>
                       </div>
@@ -783,7 +891,7 @@ export default function WaSalesHub() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/[0.05] text-slate-300">
-                      {deals.map((d) => (
+                      {deals.slice(0, LIST_MAX).map((d) => (
                         <tr key={d.id} className="hover:bg-white/[0.02]">
                           <td className="py-3 pr-3 font-semibold text-white">
                             {d.product_name} {d.quantity > 1 ? <span className="text-slate-400">×{d.quantity}</span> : null}
@@ -800,7 +908,7 @@ export default function WaSalesHub() {
                           </td>
                           <td className="py-3 px-3">
                             <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${STATUS_BADGE[d.status]}`}>
-                              {d.status}
+                              {d.stage ? stageLabel(d.stage) : d.status}
                             </span>
                           </td>
                           <td className="py-3 px-3 text-right font-bold tabular-nums text-white">{formatIDR(Number(d.amount_idr))}</td>
@@ -815,6 +923,9 @@ export default function WaSalesHub() {
                     </tbody>
                   </table>
                 </div>
+                {deals.length > LIST_MAX && (
+                  <p className="mt-3 text-[11px] text-slate-500">Showing the latest {LIST_MAX}. The numbers above count all {formatNumber(deals.length)}.</p>
+                )}
               </>
             )}
           </section>
