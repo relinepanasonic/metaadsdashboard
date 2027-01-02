@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { fetchMetaAccounts } from "@/lib/services/metaCampaigns";
+import { loadAccountLinks } from "@/lib/services/metaBusiness";
 import { getCurrentUser } from "@/lib/auth/currentUser";
 
 export async function GET() {
@@ -7,7 +8,11 @@ export async function GET() {
   if (!me) return NextResponse.json({ ok: false, error: "Not signed in" }, { status: 401 });
 
   try {
-    let accounts = await fetchMetaAccounts();
+    const [all, { links }] = await Promise.all([fetchMetaAccounts(), loadAccountLinks()]);
+    let accounts = all.map((a) => {
+      const link = links.get(a.id);
+      return { ...a, client: link?.mode === "client" ? link.clientName : null };
+    });
     if (me.role === "advertiser") {
       accounts = accounts.filter((a) => me.adAccountIds.includes(a.id));
     } else if (me.role === "client") {

@@ -31,6 +31,11 @@ export function autoPilotAccounts(usableIds: string[], links: Map<string, Accoun
   return usableIds.filter((id) => links.has(id) || original.includes(id));
 }
 
+// The ad account list follows the workspace: its own accounts, plus shared and not yet linked ones.
+export function accountsForClient<T extends { client?: string | null }>(accounts: T[], client: string | null): T[] {
+  return client ? accounts.filter((a) => !a.client || a.client === client) : accounts;
+}
+
 // Whose campaign is it? Set by hand on the campaign first, then the account's client, then the campaign name.
 export function campaignClient(opts: {
   campaignId: string;

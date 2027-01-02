@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
     const days = Math.min(90, Math.max(7, Number(sp.get("days") ?? 30)));
 
     if (!clientId) {
-      return NextResponse.json({ ok: true, products: [], goal: null, deals: [], adSpend: 0, waChats: 0, needsMigration: false });
+      return NextResponse.json({ ok: true, products: [], goal: null, deals: [], adSpend: 0, metaRevenue: 0, waChats: 0, needsMigration: false });
     }
 
     const sinceIso = new Date(Date.now() - days * 86_400_000).toISOString();
@@ -56,7 +56,7 @@ export async function GET(req: NextRequest) {
     ]);
 
     if (prodRes.error && /client_products|does not exist|schema cache/i.test(prodRes.error.message)) {
-      return NextResponse.json({ ok: true, products: [], goal: null, deals: [], adSpend: 0, waChats: 0, needsMigration: true });
+      return NextResponse.json({ ok: true, products: [], goal: null, deals: [], adSpend: 0, metaRevenue: 0, waChats: 0, needsMigration: true });
     }
 
     if (dealsRes.error) return NextResponse.json({ ok: false, error: dealsRes.error.message }, { status: 500 });
@@ -79,6 +79,7 @@ export async function GET(req: NextRequest) {
       goal,
       deals: dealsRes.data ?? [],
       adSpend: metaRes?.kpis?.totalSpend ?? 0,
+      metaRevenue: metaRes?.kpis?.revenue ?? 0, // sales Meta itself recorded (pixel or shop)
       waChats: metaRes?.kpis?.leads ?? 0,
     });
   } catch (e) {
@@ -118,6 +119,7 @@ export async function POST(req: NextRequest) {
       notes?: string;
       // apply_to_ad_doctor
       targetCpaIdr?: number;
+      minRoas?: number; // only for clients who sell without the chatbot
       // success_stage
       successStage?: string;
     };
@@ -211,10 +213,14 @@ export async function POST(req: NextRequest) {
 
     if (body.kind === "apply_to_ad_doctor") {
       const cpa = Math.max(1000, Math.round(Number(body.targetCpaIdr) || 0));
+      const roas = body.minRoas === undefined ? null : Number(body.minRoas);
+      if (roas !== null && !(roas >= 0.5 && roas <= 100)) {
+        return NextResponse.json({ ok: false, error: "Target ROAS must be between 0.5 and 100." }, { status: 400 });
+      }
       const { error } = await db
         .from("meta_ad_targets")
         .upsert(
-          { client_id: clientId, client_name: clientName, target_cpa_idr: cpa, updated_at: new Date().toISOString() },
+          { client_id: clientId, client_name: clientName, target_cpa_idr: cpa, ...(roas !== null ? { min_roas: roas } : {}), updated_at: new Date().toISOString() },
           { onConflict: "client_id" }
         );
       if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });

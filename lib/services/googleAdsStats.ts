@@ -2,6 +2,7 @@
 // a previous-period comparison, daily series, campaign / segment tables,
 // leaderboards and the rule-based "what should I do" insights.
 
+import { groupThousands } from "@/lib/format";
 import { db } from "@/lib/supabase/db";
 import { jakartaToday } from "./googleAds";
 import type { PlatformDataset } from "./types";
@@ -118,7 +119,6 @@ export interface GoogleStats {
 
 const pctChange = (cur: number, prev: number) => (prev > 0 ? (cur - prev) / prev : null);
 const cpa = (t: Totals) => (t.conversions > 0 ? t.cost / t.conversions : 0);
-const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
 
 export async function loadGoogleStats(customerId: string, rangeIn: DateRangeInput): Promise<GoogleStats | null> {
   if (!db) throw new Error("Supabase is not configured.");
@@ -252,7 +252,7 @@ export async function loadGoogleStats(customerId: string, rangeIn: DateRangeInpu
 function buildInsights(s: GoogleStats, campRows: CampDailyRow[]): Insight[] {
   const out: Insight[] = [];
   const { totals, prev, campaigns, items, segments } = s;
-  const money = (n: number) => `${s.account.currency === "IDR" ? "Rp " : s.account.currency ? s.account.currency + " " : ""}${fmt(n)}`;
+  const money = (n: number) => `${s.account.currency === "IDR" ? "Rp " : s.account.currency ? s.account.currency + " " : ""}${groupThousands(n)}`;
 
   if (totals.cost === 0) {
     out.push({ severity: "warning", title: "No spend in this period", detail: "Nothing was spent in the selected dates. Check that campaigns are enabled, billing is active and budgets are set." });

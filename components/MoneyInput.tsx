@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { groupThousands, moneyDigits } from "@/lib/format";
 
-// A Rupiah box: shows "Rp 4,500,000" while typing, and gives back plain digits ("4500000").
+// A Rupiah box: shows "Rp 4.500.000" while typing, and gives back plain digits ("4500000").
 export default function MoneyInput({
   value,
   onChange,

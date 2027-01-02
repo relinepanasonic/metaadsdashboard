@@ -20,6 +20,7 @@ import { useWorkspace } from "@/components/WorkspaceProvider";
 import CustomSelect from "@/components/CustomSelect";
 import MoneyInput from "@/components/MoneyInput";
 import { formatIDR, formatNumber } from "@/lib/format";
+import { roasPlan } from "@/lib/waSales/roasTarget";
 import { DEFAULT_SUCCESS_STAGE, isFromAd, isSuccessStage, pipelineNumbers, stageLabel, SUCCESS_STAGES } from "@/lib/waSales/pipeline";
 
 interface ProductRow {
@@ -57,6 +58,8 @@ interface DealRow {
   reached?: Record<string, string> | null;
   lead_channel?: string | null;
 }
+
+type SalesPath = "chat" | "direct"; // bought through WhatsApp, or straight on a website / marketplace
 
 const LIST_MAX = 100; // rows drawn in the deals list; the numbers use every deal
 
@@ -102,6 +105,7 @@ export default function WaSalesHub() {
   const [goal, setGoal] = useState<GoalRow | null>(null);
   const [deals, setDeals] = useState<DealRow[]>([]);
   const [adSpend, setAdSpend] = useState(0);
+  const [metaRevenue, setMetaRevenue] = useState(0);
   const [waChats, setWaChats] = useState(0);
   const [successStage, setSuccessStage] = useState(DEFAULT_SUCCESS_STAGE);
   const [adsOnly, setAdsOnly] = useState(false);
@@ -111,6 +115,8 @@ export default function WaSalesHub() {
   const [closingRate, setClosingRate] = useState("12");
   const [customAov, setCustomAov] = useState("0");
   const [estMargin, setEstMargin] = useState("35");
+  const [salesPath, setSalesPath] = useState<SalesPath>("chat");
+  const [customRoas, setCustomRoas] = useState("");
 
   // New product inputs
   const [pName, setPName] = useState("");
@@ -147,6 +153,7 @@ export default function WaSalesHub() {
       setProducts((res.products ?? []) as ProductRow[]);
       setDeals((res.deals ?? []) as DealRow[]);
       setAdSpend(Number(res.adSpend ?? 0));
+      setMetaRevenue(Number(res.metaRevenue ?? 0));
       setWaChats(Number(res.waChats ?? 0));
       const g = res.goal as GoalRow | null;
       setGoal(g);
@@ -168,6 +175,20 @@ export default function WaSalesHub() {
     load();
   }, [load]);
 
+  // How this client sells, and its own target ROAS, are remembered in this browser.
+  useEffect(() => {
+    let saved: { path?: string; roas?: string } = {};
+    try { saved = JSON.parse(localStorage.getItem(`sales-path:${clientId}`) || "{}"); } catch { /* private window */ }
+    setSalesPath(saved.path === "direct" ? "direct" : "chat");
+    setCustomRoas(typeof saved.roas === "string" ? saved.roas : "");
+  }, [clientId]);
+
+  function rememberPath(path: SalesPath, roas: string) {
+    setSalesPath(path);
+    setCustomRoas(roas);
+    try { localStorage.setItem(`sales-path:${clientId}`, JSON.stringify({ path, roas })); } catch { /* private window */ }
+  }
+
   // Auto-calculated catalog averages + Estimate Goal math
   const metrics = useMemo(() => {
     const catalogAvgPrice =
@@ -186,6 +207,13 @@ export default function WaSalesHub() {
     const breakEvenCostPerChat = Math.round(grossProfitPerDeal * (closePct / 100));
     const safeTargetCpa = Math.max(5000, Math.round(breakEvenCostPerChat * 0.6)); // keep 40% profit buffer
 
+    const direct = roasPlan({
+      revenueGoal: revGoal,
+      orderValue: Number(customAov) > 0 ? Number(customAov) : catalogAvgPrice, // never the made-up default
+      marginPct,
+      customRoas: Number(customRoas) || 0,
+    });
+
     const pipeline = pipelineNumbers(adsOnly ? deals.filter(isFromAd) : deals, {
       successStage,
       since: new Date(Date.now() - Number(days) * 86_400_000),
@@ -203,10 +231,11 @@ export default function WaSalesHub() {
       chatsNeeded,
       breakEvenCostPerChat,
       safeTargetCpa,
+      direct,
       ...pipeline,
       goalPct,
     };
-  }, [products, customAov, estMargin, monthlyRev, closingRate, deals, adSpend, waChats, successStage, adsOnly, days]);
+  }, [products, customAov, estMargin, monthlyRev, closingRate, customRoas, deals, adSpend, waChats, successStage, adsOnly, days]);
 
   async function changeSuccessStage(next: string) {
     const before = successStage;
@@ -256,6 +285,8 @@ export default function WaSalesHub() {
   }
 
   async function applyTargetToAdDoctor() {
+    const direct = salesPath === "direct";
+    const targetCpaIdr = direct ? metrics.direct.maxCostPerOrder : metrics.safeTargetCpa;
     setBusy("apply");
     setToast(null);
     try {
@@ -266,13 +297,16 @@ export default function WaSalesHub() {
           kind: "apply_to_ad_doctor",
           clientId,
           clientName,
-          targetCpaIdr: metrics.safeTargetCpa,
+          targetCpaIdr,
+          ...(direct ? { minRoas: metrics.direct.targetRoas } : {}),
         }),
       }).then((r) => r.json());
       if (!res.ok) throw new Error(res.error);
       setToast({
         ok: true,
-        text: `Applied Target CPA ${formatIDR(metrics.safeTargetCpa)} to Ad Doctor for ${clientName}!`,
+        text: direct
+          ? `Applied target ROAS ${metrics.direct.targetRoas}× and max ${formatIDR(targetCpaIdr)} per order to Ad Doctor for ${clientName}!`
+          : `Applied Target CPA ${formatIDR(targetCpaIdr)} to Ad Doctor for ${clientName}!`,
       });
     } catch (e) {
       setToast({ ok: false, text: (e as Error).message });
@@ -558,8 +592,32 @@ export default function WaSalesHub() {
             <div>
               <h2 className="text-base font-black text-white">Estimate Monthly Sales Goal</h2>
               <p className="mt-1 text-xs text-slate-400">
-                Set your revenue goal &amp; WA closing rate. We use your Product Catalog average price to calculate exact targets.
+                {salesPath === "direct"
+                  ? "For clients who sell without the chatbot. Your margin decides the ROAS your ads must reach."
+                  : <>Set your revenue goal &amp; WA closing rate. We use your Product Catalog average price to calculate exact targets.</>}
               </p>
+            </div>
+
+            <div>
+              <span className={labelCls}>How do customers buy?</span>
+              <div role="group" aria-label="How do customers buy?" className="inline-flex flex-wrap rounded-xl border border-white/[0.1] p-1">
+                {[
+                  { id: "chat" as const, label: "WhatsApp chat" },
+                  { id: "direct" as const, label: "Website / marketplace" },
+                ].map((o) => (
+                  <button
+                    key={o.id}
+                    type="button"
+                    aria-pressed={salesPath === o.id}
+                    onClick={() => rememberPath(o.id, customRoas)}
+                    className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold ${
+                      salesPath === o.id ? "bg-cyan-500/15 text-cyan-200" : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -567,10 +625,26 @@ export default function WaSalesHub() {
                 <label className={labelCls}>Monthly Revenue Goal (Rp)</label>
                 <MoneyInput value={monthlyRev} onChange={setMonthlyRev} className={inputCls} />
               </div>
-              <div>
-                <label className={labelCls}>Estimated WA Closing Rate (%)</label>
-                <input type="number" step="0.5" value={closingRate} onChange={(e) => setClosingRate(e.target.value)} className={inputCls} />
-              </div>
+              {salesPath === "direct" ? (
+                <div>
+                  <label className={labelCls}>Target ROAS (empty = auto)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min={0}
+                    value={customRoas}
+                    onChange={(e) => rememberPath("direct", e.target.value)}
+                    placeholder={metrics.direct.isAuto ? String(metrics.direct.targetRoas) : ""}
+                    className={inputCls}
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500">Auto keeps 40% of your gross profit after ads</p>
+                </div>
+              ) : (
+                <div>
+                  <label className={labelCls}>Estimated WA Closing Rate (%)</label>
+                  <input type="number" step="0.5" value={closingRate} onChange={(e) => setClosingRate(e.target.value)} className={inputCls} />
+                </div>
+              )}
               <div>
                 <label className={labelCls}>Avg. Order Value (0 = Auto Catalog)</label>
                 <MoneyInput value={customAov} onChange={setCustomAov} className={inputCls} />
@@ -583,6 +657,7 @@ export default function WaSalesHub() {
               <div>
                 <label className={labelCls}>Gross Margin (%)</label>
                 <input type="number" value={estMargin} onChange={(e) => setEstMargin(e.target.value)} className={inputCls} />
+                {salesPath === "direct" && <p className="mt-1 text-[11px] text-slate-500">After marketplace fees and shipping you pay</p>}
               </div>
             </div>
 
@@ -607,35 +682,70 @@ export default function WaSalesHub() {
           >
             <div>
               <div className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">Goal Math · {clientName}</div>
-              <div className="mt-4 space-y-3.5 text-sm">
-                <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
-                  <span className="text-slate-400">Est. Deals Needed / Month</span>
-                  <span className="font-black text-white">{formatNumber(metrics.dealsNeeded)} deals</span>
+              {salesPath === "direct" ? (
+                <div className="mt-4 space-y-3.5 text-sm">
+                  <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] pb-3">
+                    <span className="text-slate-400">Est. Orders Needed / Month</span>
+                    <span className="text-right font-black text-white">{metrics.direct.ordersNeeded > 0 ? `${formatNumber(metrics.direct.ordersNeeded)} orders` : "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] pb-3">
+                    <span className="text-slate-400">Most Ad Spend / Month</span>
+                    <span className="text-right font-black text-white">{formatIDR(metrics.direct.maxAdSpend)}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] pb-3">
+                    <span className="text-slate-400">Most Cost / Order</span>
+                    <span className="text-right font-black text-white">{metrics.direct.maxCostPerOrder > 0 ? formatIDR(metrics.direct.maxCostPerOrder) : "—"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] pb-3">
+                    <span className="text-slate-400">Break-Even ROAS</span>
+                    <span className="text-right font-bold text-amber-300">{metrics.direct.breakEvenRoas.toFixed(2)}×</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] pb-3">
+                    <span className="text-slate-400">Real ROAS in Meta ({days}d)</span>
+                    <span className="text-right font-black text-white">{metaRevenue > 0 && adSpend > 0 ? `${(metaRevenue / adSpend).toFixed(2)}×` : "No sales recorded"}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-semibold text-slate-300">Target ROAS (Ad Doctor)</span>
+                    <span className="text-right text-lg font-black text-emerald-300">{metrics.direct.targetRoas.toFixed(2)}×</span>
+                  </div>
+                  {metrics.direct.losesMoney && (
+                    <p className="text-[11px] text-rose-300">This target is below break-even, so ads would lose money.</p>
+                  )}
+                  {metrics.direct.maxCostPerOrder === 0 && (
+                    <p className="text-[11px] text-amber-300">Fill in the average order value, or add products in Tab 2, to apply this.</p>
+                  )}
                 </div>
-                <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
-                  <span className="text-slate-400">Est. WA Chats Needed</span>
-                  <span className="font-black text-white">{formatNumber(metrics.chatsNeeded)} chats</span>
+              ) : (
+                <div className="mt-4 space-y-3.5 text-sm">
+                  <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
+                    <span className="text-slate-400">Est. Deals Needed / Month</span>
+                    <span className="font-black text-white">{formatNumber(metrics.dealsNeeded)} deals</span>
+                  </div>
+                  <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
+                    <span className="text-slate-400">Est. WA Chats Needed</span>
+                    <span className="font-black text-white">{formatNumber(metrics.chatsNeeded)} chats</span>
+                  </div>
+                  <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
+                    <span className="text-slate-400">Break-Even Cost / Chat</span>
+                    <span className="font-bold text-amber-300">{formatIDR(metrics.breakEvenCostPerChat)}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-300 font-semibold">Safe Target CPA (Ad Doctor)</span>
+                    <span className="text-lg font-black text-emerald-300">{formatIDR(metrics.safeTargetCpa)}</span>
+                  </div>
                 </div>
-                <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
-                  <span className="text-slate-400">Break-Even Cost / Chat</span>
-                  <span className="font-bold text-amber-300">{formatIDR(metrics.breakEvenCostPerChat)}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-300 font-semibold">Safe Target CPA (Ad Doctor)</span>
-                  <span className="text-lg font-black text-emerald-300">{formatIDR(metrics.safeTargetCpa)}</span>
-                </div>
-              </div>
+              )}
             </div>
 
             <button
               type="button"
               onClick={applyTargetToAdDoctor}
-              disabled={busy !== "" || needsMigration}
+              disabled={busy !== "" || needsMigration || (salesPath === "direct" && metrics.direct.maxCostPerOrder === 0)}
               className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500/20 px-4 py-3 text-xs font-bold text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-40"
               style={{ boxShadow: "inset 0 0 0 1px rgba(52,211,153,0.4)" }}
             >
               {busy === "apply" ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-              Apply {formatIDR(metrics.safeTargetCpa)} to Ad Doctor
+              Apply {salesPath === "direct" ? `${metrics.direct.targetRoas}× ROAS` : formatIDR(metrics.safeTargetCpa)} to Ad Doctor
             </button>
           </section>
         </div>
@@ -663,7 +773,7 @@ export default function WaSalesHub() {
               </div>
               <div className="sm:col-span-3">
                 <label className={labelCls}>Price (Rp)</label>
-                <MoneyInput value={pPrice} onChange={setPPrice} placeholder="2,500,000" className={inputCls} />
+                <MoneyInput value={pPrice} onChange={setPPrice} placeholder="2.500.000" className={inputCls} />
               </div>
               <div className="sm:col-span-1">
                 <label className={labelCls}>Margin %</label>
@@ -809,7 +919,7 @@ export default function WaSalesHub() {
               </div>
               <div className="sm:col-span-3">
                 <label className={labelCls}>Total Amount (Rp)</label>
-                <MoneyInput value={dAmount} onChange={setDAmount} placeholder="1,500,000" className={inputCls} />
+                <MoneyInput value={dAmount} onChange={setDAmount} placeholder="1.500.000" className={inputCls} />
               </div>
               <div className="sm:col-span-3">
                 <label className={labelCls}>Customer Name</label>

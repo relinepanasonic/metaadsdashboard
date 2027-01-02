@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { autoPilotAccounts, campaignClient, isUsable, type AccountLink, type BusinessAdAccount } from "./adAccounts";
+import { accountsForClient, autoPilotAccounts, campaignClient, isUsable, type AccountLink, type BusinessAdAccount } from "./adAccounts";
 
 const account = (o: Partial<BusinessAdAccount> = {}): BusinessAdAccount => ({ id: "1", name: "A", business: "", currency: "IDR", active: true, ...o });
 const link = (o: Partial<AccountLink> = {}): AccountLink => ({ adAccountId: "1", mode: "client", clientId: "c", clientName: "Toko A", ...o });
@@ -29,4 +29,10 @@ test("campaign client: by hand, then the account's client, then the name", () =>
 test("a shared account still goes by campaign name", () => {
   const shared = link({ mode: "shared", clientId: null, clientName: null });
   assert.equal(campaignClient({ campaignId: "9", campaignName: "occo promo", overrides: new Map(), link: shared, byName }), "Occo");
+});
+
+test("the ad account list follows the workspace", () => {
+  const list = [{ id: "1", client: "Rotoplas" }, { id: "2", client: null }, { id: "3", client: "Proone" }];
+  assert.deepEqual(accountsForClient(list, "Rotoplas").map((a) => a.id), ["1", "2"]);
+  assert.deepEqual(accountsForClient(list, null).map((a) => a.id), ["1", "2", "3"]);
 });

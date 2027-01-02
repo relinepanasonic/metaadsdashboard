@@ -10,9 +10,7 @@ import {
   RefreshCw,
   Activity,
   Layers,
-  Building2,
   Wallet2,
-
 } from "lucide-react";
 import type { UnifiedDashboardData, MetaAccount } from "@/lib/services/types";
 import { formatIDR, formatNumber, formatPct } from "@/lib/format";
@@ -22,6 +20,7 @@ import SpendRevenueChart from "./SpendRevenueChart";
 import SourcesDonut from "./SourcesDonut";
 import TopCampaignsBar from "./TopCampaignsBar";
 import ApiStatusFlow from "./ApiStatusFlow";
+import { accountsForClient } from "@/lib/meta/adAccounts";
 import CustomSelect from "./CustomSelect";
 import { useWorkspace } from "./WorkspaceProvider";
 import DateRangePicker, { type DateRangeValue } from "./DateRangePicker";
@@ -37,7 +36,6 @@ export default function DashboardClient() {
   // Filters
   const [accounts, setAccounts] = useState<MetaAccount[]>([]);
   const [platform, setPlatform] = useState<"both" | "meta" | "google">("both");
-  const [business, setBusiness] = useState<string>(ALL);
   const [account, setAccount] = useState<string>(ALL_ACCOUNTS);
   // The client is the sidebar workspace (a Client login is already limited to its own data by the API).
   const ws = useWorkspace();
@@ -52,15 +50,7 @@ export default function DashboardClient() {
       .catch(() => {});
   }, []);
 
-  const businesses = useMemo(() => {
-    const set = new Set(accounts.map((a) => a.business || "Other"));
-    return Array.from(set);
-  }, [accounts]);
-
-  const visibleAccounts = useMemo(
-    () => (business === ALL ? accounts : accounts.filter((a) => (a.business || "Other") === business)),
-    [accounts, business]
-  );
+  const visibleAccounts = useMemo(() => accountsForClient(accounts, client === ALL ? null : client), [accounts, client]);
 
   async function load() {
     setLoading(true);
@@ -97,7 +87,6 @@ export default function DashboardClient() {
   // An ad account picked for one client should not follow you into another.
   useEffect(() => {
     setAccount(ALL_ACCOUNTS);
-    setBusiness(ALL);
   }, [ws.workspaceId]);
 
   return (
@@ -135,15 +124,6 @@ export default function DashboardClient() {
               { value: "meta", label: "Meta Only" },
               { value: "google", label: "Google Only" },
             ]}
-          />
-        </div>
-        <div className="flex items-center gap-1.5">
-          <Building2 size={14} className="text-slate-500 shrink-0" />
-          <CustomSelect
-            className="min-w-[160px]"
-            value={business}
-            onChange={setBusiness}
-            options={[{ value: ALL, label: "All Businesses" }, ...businesses.map((b) => ({ value: b, label: b }))]}
           />
         </div>
         <div className="flex items-center gap-1.5">

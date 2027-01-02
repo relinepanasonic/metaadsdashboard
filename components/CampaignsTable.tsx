@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Search, RefreshCw, Building2, Wallet2, Loader2 } from "lucide-react";
+import { Search, RefreshCw, Wallet2, Loader2 } from "lucide-react";
 import type { MetaAccount, CampaignTableRow } from "@/lib/services/types";
 import { formatIDR, formatNumber } from "@/lib/format";
+import { accountsForClient } from "@/lib/meta/adAccounts";
 import CustomSelect from "./CustomSelect";
 import { useWorkspace } from "./WorkspaceProvider";
 import DateRangePicker, { type DateRangeValue } from "./DateRangePicker";
@@ -19,7 +20,6 @@ export default function CampaignsTable({ mode = "admin" }: CampaignsTableProps) 
   const isClientMode = mode === "client";
   const [accounts, setAccounts] = useState<MetaAccount[]>([]);
   const [account, setAccount] = useState<string>("");
-  const [business, setBusiness] = useState<string>(ALL);
   // The client is the sidebar workspace. Campaigns not yet assigned to any client are hidden unless asked for.
   const ws = useWorkspace();
   const client = isClientMode || !ws.workspace ? ALL : ws.workspace.name;
@@ -27,6 +27,8 @@ export default function CampaignsTable({ mode = "admin" }: CampaignsTableProps) 
   const isOwnCompany = (ws.workspace?.name ?? "").trim().toLowerCase() === "prof toko online";
   const [includeUnassigned, setIncludeUnassigned] = useState(false);
   useEffect(() => setIncludeUnassigned(isOwnCompany), [isOwnCompany, ws.workspaceId]);
+  // An ad account picked for one client should not follow you into another.
+  useEffect(() => setAccount((a) => (a ? ALL_ACCOUNTS : a)), [ws.workspaceId]);
   const [search, setSearch] = useState("");
   const [rows, setRows] = useState<CampaignTableRow[]>([]);
   const [roster, setRoster] = useState<string[]>([]);
@@ -120,26 +122,19 @@ export default function CampaignsTable({ mode = "admin" }: CampaignsTableProps) 
     await assignClient(campaignId, value === "Unassigned" ? "" : value, campaignAccountId);
   }
 
-  const businesses = useMemo(() => {
-    const set = new Set(accounts.map((a) => a.business || "Other"));
-    return Array.from(set);
-  }, [accounts]);
-
-  const visibleAccounts = useMemo(
-    () => (business === ALL ? accounts : accounts.filter((a) => (a.business || "Other") === business)),
-    [accounts, business]
-  );
+  const visibleAccounts = useMemo(() => accountsForClient(accounts, client === ALL ? null : client), [accounts, client]);
 
   const accountName = (id?: string) => accounts.find((a) => a.id === id)?.name ?? id ?? "";
 
   // Admin mode: load campaigns when the selected account (or "All Ad Accounts") changes.
-  const visibleAccountIds = visibleAccounts.map((a) => a.id).join(",");
+  // "All" asks every account: a campaign can be given to this client by hand in someone else's account.
+  const allAccountIds = accounts.map((a) => a.id).join(",");
   useEffect(() => {
     if (isClientMode || !account) return;
     setLoading(true);
     setError(null);
 
-    const targets = account === ALL_ACCOUNTS ? visibleAccounts.map((a) => a.id) : [account];
+    const targets = account === ALL_ACCOUNTS ? allAccountIds.split(",").filter(Boolean) : [account];
     if (targets.length === 0) {
       setRows([]);
       setLoading(false);
@@ -157,7 +152,7 @@ export default function CampaignsTable({ mode = "admin" }: CampaignsTableProps) 
       .then((results) => setRows(results.flat()))
       .catch((e) => setError((e as Error).message))
       .finally(() => setLoading(false));
-  }, [account, isClientMode, visibleAccountIds, dateQuery]);
+  }, [account, isClientMode, allAccountIds, dateQuery]);
 
   const unassignedCount = useMemo(() => rows.filter((r) => r.client === "Unassigned").length, [rows]);
 
@@ -186,15 +181,6 @@ export default function CampaignsTable({ mode = "admin" }: CampaignsTableProps) 
       <div className="mb-4 flex flex-wrap items-center gap-3">
         {!isClientMode && (
           <>
-            <div className="flex items-center gap-1.5">
-              <Building2 size={14} className="text-slate-500 shrink-0" />
-              <CustomSelect
-                className="min-w-[160px]"
-                value={business}
-                onChange={setBusiness}
-                options={[{ value: ALL, label: "All Businesses" }, ...businesses.map((b) => ({ value: b, label: b }))]}
-              />
-            </div>
             <div className="flex items-center gap-1.5">
               <Wallet2 size={14} className="text-slate-500 shrink-0" />
               <CustomSelect

@@ -52,6 +52,7 @@ export interface MetaAccount {
   id: string; // numeric, without act_
   name: string;
   business: string; // business/portfolio name, or "" if none
+  client?: string | null; // the one client this account is linked to; null = shared or not linked yet
 }
 
 export interface CampaignTableRow {

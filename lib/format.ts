@@ -1,8 +1,7 @@
 // Display formatters (IDR currency, compact numbers, percentages).
 
-// Every Rupiah amount in the app is written by this function, in full: "Rp 4,500,000".
-// To switch to dots ("Rp 4.500.000"), change MONEY_LOCALE to "id-ID".
-export const MONEY_LOCALE = "en-US";
+// Every Rupiah amount in the app is written by this function, in full, the Indonesian way: "Rp 4.500.000".
+export const MONEY_LOCALE = "id-ID";
 
 export function groupThousands(n: number): string {
   return Math.round(n).toLocaleString(MONEY_LOCALE);
